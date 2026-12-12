@@ -110,6 +110,7 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
   <button data-tab="play" class="on">Play</button>
   <button data-tab="puzzles">Puzzles</button>
   <button data-tab="games">Games</button>
+  <button data-tab="more">More</button>
   <button data-tab="settings">Settings</button>
   <span id="offline">Preparing offline…</span>
 </nav>
@@ -164,6 +165,8 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
   <div class="card glist" id="glist"></div>
   <div class="card" id="stats"></div>
 </section>
+
+<section id="more" class="screen" style="flex-direction:column"></section>
 
 <section id="settings" class="screen">
   <div class="card">
@@ -1138,6 +1141,7 @@ function show(tab) {
   if (tab !== 'puzzles') pauseRush();
   if (tab === 'puzzles') { if (pzCat === 'rush') resumeRush(); pz ? (renderPz(), runGenerator()) : nextPuzzle(); }
   if (tab === 'play') renderPlay();
+  if (tab === 'more') import('./extras.js').then(m => m.open($('more')));
 }
 document.querySelector('nav').onclick = e => e.target.dataset.tab && show(e.target.dataset.tab);
 
