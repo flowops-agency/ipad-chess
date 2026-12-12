@@ -1,0 +1,2 @@
+{ "name": "Chess", "short_name": "Chess", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#f4f1ec", "theme_color": "#f4f1ec", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }
