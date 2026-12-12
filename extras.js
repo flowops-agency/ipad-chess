@@ -1,4 +1,4 @@
-// "More" tab: offline games (Connect Four, Checkers, Sudoku, 2048, Minesweeper), e-book reader, notes.
+// "More" tab: offline games (Connect Four, Checkers, Sudoku, 2048, Minesweeper), e-book reader (EPUB/PDF/TXT), notes, Orca link.
 // Loaded on demand by index.html. Everything is saved on the iPad.
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('chess.x.' + k)) ?? d; } catch { return d; } };
 const store = (k, v) => localStorage.setItem('chess.x.' + k, JSON.stringify(v));
@@ -41,6 +41,7 @@ const CSS = `
 .xedit { flex:1; display:flex; flex-direction:column; gap:8px; min-height:0; }
 .xedit textarea { flex:1; resize:none; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); -webkit-user-select:text; user-select:text; }
 .rd { flex:1; min-height:0; overflow-y:auto; background:var(--panel); border-radius:10px; padding:16px 22px; -webkit-user-select:text; user-select:text; line-height:1.6; }
+.rd .pg { background:#fff; margin:0 auto 10px; box-shadow:0 1px 4px #0003; } .rd .pg canvas { width:100%; height:100%; display:block; }
 .rd > div { max-width:720px; margin:0 auto; } .rd img, .rd svg { max-width:100%; height:auto; } .rd a { color:inherit; }
 `;
 
@@ -49,9 +50,10 @@ export function open(el) {
   if (root) return;
   root = el;
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
-  root.insertAdjacentHTML('beforeend', `<div class="seg" id="xNav">${[...APPS.keys()].map(n => `<button data-a="${n}">${n}</button>`).join('')}</div><div id="xView"></div>`);
+  root.insertAdjacentHTML('beforeend', `<div class="seg" id="xNav">${[...APPS.keys()].map(n => `<button data-a="${n}">${n}</button>`).join('')}<button id="xOrca">Orca ↗</button></div><div id="xView"></div>`);
   view = root.querySelector('#xView');
   root.querySelector('#xNav').onclick = e => e.target.dataset.a && show(e.target.dataset.a);
+  root.querySelector('#xOrca').onclick = () => window.open('https://handem.tech/orca/', '_blank'); // online only; Orca keeps its pairing in that tab's own storage
   show(load('app', 'Connect Four'));
 }
 function show(name) {
@@ -445,26 +447,36 @@ function txtBook(buf, title) {
   if (cur) chapters.push(cur);
   return { title, author: '', chapters };
 }
+let pdfjs;
+async function openPdf(buf) {
+  pdfjs ??= await import('./pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; // copy: pdf.js detaches the buffer it gets
+  const info = (await pdf.getMetadata().catch(() => null))?.info || {}, sizes = [];
+  for (let i = 1; i <= pdf.numPages; i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); sizes.push(v.height / v.width); }
+  return { pdf, sizes, title: info.Title, author: info.Author || '', chapters: [''] };
+}
 function reader(el) {
   const books = load('books', []), pos = load('pos', {});
-  let book = null, meta = null, ch = 0, urls = [], saveT;
-  const fontSize = () => load('font', 19);
+  let book = null, meta = null, ch = 0, urls = [], saveT, io;
+  const fk = () => book?.pdf ? 'pdfz' : 'font', fontSize = () => load(fk(), 19); // PDFs zoom the page instead of the font
   const library = () => {
-    book = null; urls.forEach(URL.revokeObjectURL); urls = [];
-    el.innerHTML = `<div class="xbar"><label class="primary" style="padding:10px 14px;border-radius:10px;background:var(--accent);color:#fff">＋ Add book (EPUB or TXT)<input type="file" id="rdfile" style="display:none"></label><span class="grow"></span><span class="muted">Books are saved on this iPad</span></div>
+    io?.disconnect(); book?.pdf?.loadingTask.destroy(); book = null; urls.forEach(URL.revokeObjectURL); urls = [];
+    el.innerHTML = `<div class="xbar"><label class="primary" style="padding:10px 14px;border-radius:10px;background:var(--accent);color:#fff">＋ Add book (EPUB, PDF or TXT)<input type="file" id="rdfile" style="display:none"></label><span class="grow"></span><span class="muted">Books are saved on this iPad</span></div>
       <div class="card glist" style="overflow-y:auto">${books.length ? books.map((b, i) => {
         const p = pos[b.id], pct = p ? Math.round((p.ch + p.frac) / (b.n || 1) * 100) : 0;
         return `<div class="item"><div><b>${esc(b.title)}</b><div class="muted">${esc(b.author)} · ${pct}% read</div></div><button data-open="${i}">Read</button><button data-del="${i}">Delete</button></div>`;
-      }).join('') : '<div class="muted">No books yet. Tap "Add book" and pick an EPUB or TXT file from the Files app.</div>'}</div>`;
+      }).join('') : '<div class="muted">No books yet. Tap "Add book" and pick an EPUB, PDF or TXT file from the Files app.</div>'}</div>`;
     el.querySelector('#rdfile').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       const ext = f.name.split('.').pop().toLowerCase();
-      if (!['epub', 'txt'].includes(ext)) return alert('Please pick an .epub or .txt file.');
+      if (!['epub', 'pdf', 'txt'].includes(ext)) return alert('Please pick an .epub, .pdf or .txt file.');
       try {
-        const buf = await f.arrayBuffer(), info = ext === 'epub' ? await openEpub(buf) : txtBook(buf, f.name.replace(/\.txt$/i, ''));
+        const buf = await f.arrayBuffer(), info = ext === 'epub' ? await openEpub(buf) : ext === 'pdf' ? await openPdf(buf) : txtBook(buf, f.name.replace(/\.txt$/i, ''));
+        info.pdf?.loadingTask.destroy();
         const id = Date.now().toString(36);
         await idb('readwrite', s => s.put({ id, data: buf }));
-        books.unshift({ id, title: info.title, author: info.author, type: ext, n: (info.spine || info.chapters).length });
+        books.unshift({ id, title: info.title || f.name.replace(/\.\w+$/, ''), author: info.author, type: ext, n: (info.spine || info.chapters).length });
         store('books', books); library();
       } catch (err) { alert('Could not open this book: ' + err.message); }
     };
@@ -479,19 +491,20 @@ function reader(el) {
   };
   const openBook = async m => {
     const rec = await idb('readonly', s => s.get(m.id));
-    meta = m; book = m.type === 'epub' ? await openEpub(rec.data) : txtBook(rec.data, m.title);
-    const n = (book.spine || book.chapters).length;
-    el.innerHTML = `<div class="xbar"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
+    meta = m; book = m.type === 'epub' ? await openEpub(rec.data) : m.type === 'pdf' ? await openPdf(rec.data) : txtBook(rec.data, m.title);
+    const n = (book.spine || book.chapters).length, np = book.sizes?.length;
+    el.innerHTML = `<div class="xbar"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${np ? book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}</option>`).join('') : Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
       <button id="rdsm">A−</button><button id="rdlg">A+</button></div><div class="rd" id="rd"><div id="rdc"></div></div>
-      <div class="xbar"><button id="rdprev">◀ Previous</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">Next ▶</button></div>`;
+      <div class="xbar" style="${np ? 'visibility:hidden' : ''}"><button id="rdprev">◀ Previous</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">Next ▶</button></div>`;
     const rd = el.querySelector('#rd');
     rd.onscroll = () => { clearTimeout(saveT); saveT = setTimeout(savePos, 400); updPct(); };
     el.querySelector('#rdback').onclick = () => { savePos(); library(); };
-    el.querySelector('#rdch').onchange = e => go(+e.target.value, 0);
+    el.querySelector('#rdch').onchange = e => np ? el.querySelector('#rdc').children[e.target.value].scrollIntoView() : go(+e.target.value, 0);
     el.querySelector('#rdprev').onclick = () => ch > 0 && go(ch - 1, 0);
     el.querySelector('#rdnext').onclick = () => ch < n - 1 && go(ch + 1, 0);
-    el.querySelector('#rdsm').onclick = () => { store('font', Math.max(13, fontSize() - 2)); applyFont(); };
-    el.querySelector('#rdlg').onclick = () => { store('font', Math.min(34, fontSize() + 2)); applyFont(); };
+    const zoom = d => { savePos(); store(fk(), Math.min(34, Math.max(13, fontSize() + d))); applyFont(); if (np) go(0, pos[m.id].frac); };
+    el.querySelector('#rdsm').onclick = () => zoom(-2);
+    el.querySelector('#rdlg').onclick = () => zoom(2);
     el.querySelector('#rdc').onclick = e => { // links inside the book jump to that part
       const a = e.target.closest('a'); if (!a) return;
       e.preventDefault();
@@ -503,7 +516,11 @@ function reader(el) {
     const p = pos[m.id] || { ch: 0, frac: 0 };
     go(p.ch, p.frac);
   };
-  const applyFont = () => { const c = el.querySelector('#rdc'); if (c) c.style.fontSize = fontSize() + 'px'; };
+  const applyFont = () => {
+    const c = el.querySelector('#rdc'); if (!c) return;
+    if (book.pdf) c.style.cssText = `width:${Math.round(fontSize() / 19 * 100)}%;max-width:none`;
+    else c.style.fontSize = fontSize() + 'px';
+  };
   const savePos = () => {
     const rd = el.querySelector('#rd'); if (!book || !rd) return;
     pos[meta.id] = { ch, frac: rd.scrollHeight > rd.clientHeight ? rd.scrollTop / (rd.scrollHeight - rd.clientHeight) : 0 };
@@ -513,12 +530,31 @@ function reader(el) {
     const rd = el.querySelector('#rd'), n = (book.spine || book.chapters).length;
     const frac = rd.scrollHeight > rd.clientHeight ? rd.scrollTop / (rd.scrollHeight - rd.clientHeight) : 1;
     el.querySelector('#rdpct').textContent = `${Math.round((ch + frac) / n * 100)}% of the book`;
+    if (book.pdf) { // keep the page menu on the page in view
+      const ps = el.querySelector('#rdc').children, t = ps[0].offsetTop + rd.scrollTop + rd.clientHeight / 3;
+      let p = 0; while (p < ps.length - 1 && ps[p + 1].offsetTop <= t) p++;
+      el.querySelector('#rdch').value = p;
+    }
   };
   const go = async (i, frac) => {
     ch = i; el.querySelector('#rdch').value = i;
     urls.forEach(URL.revokeObjectURL); urls = [];
     const c = el.querySelector('#rdc'), rd = el.querySelector('#rd');
-    if (book.chapters) c.innerHTML = book.chapters[i];
+    io?.disconnect();
+    if (book.pdf) { // one placeholder per page; only pages near the screen get drawn, to spare the iPad's memory
+      c.innerHTML = book.sizes.map((r, k) => `<div class="pg" data-p="${k + 1}" style="aspect-ratio:1/${r}"></div>`).join('');
+      io = new IntersectionObserver(es => es.forEach(async e => {
+        const d = e.target; d.vis = e.isIntersecting;
+        if (!d.vis) { for (const cv of d.children) cv.width = 0; return d.replaceChildren(); }
+        if (d.firstChild) return;
+        const page = await book.pdf.getPage(+d.dataset.p);
+        if (!d.vis || d.firstChild) return;
+        const v = page.getViewport({ scale: d.clientWidth * devicePixelRatio / page.getViewport({ scale: 1 }).width }), cv = document.createElement('canvas');
+        cv.width = v.width; cv.height = v.height; d.append(cv);
+        page.render({ canvas: cv, viewport: v });
+      }), { root: rd, rootMargin: '100% 0px' });
+      c.querySelectorAll('.pg').forEach(d => io.observe(d));
+    } else if (book.chapters) c.innerHTML = book.chapters[i];
     else {
       const path = book.spine[i], src = new TextDecoder().decode(await book.read(path));
       let doc = new DOMParser().parseFromString(src, 'application/xhtml+xml');
