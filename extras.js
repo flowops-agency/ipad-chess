@@ -480,7 +480,7 @@ function reader(el) {
         await idb('readwrite', s => s.put({ id, data: buf }));
         books.unshift({ id, title: info.title || f.name.replace(/\.\w+$/, ''), author: info.author, type: ext, n: (info.spine || info.chapters).length });
         store('books', books); library();
-      } catch (err) { alert('Could not open this book: ' + err.message); }
+      } catch (err) { alert(`Could not open this book: ${err.message}\n\n(${(err.stack || '').split('\n')[0].slice(0, 160)})`); } // where it failed, for bug reports
     };
     el.querySelector('.glist').onclick = async e => {
       const { open: o, del } = e.target.dataset;

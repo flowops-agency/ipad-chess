@@ -14,7 +14,7 @@ Updates: when the iPad is online and you open the app, it picks up the new versi
 - `index.html` – the chess app
 - `extras.js` – the More tab (games, reader, notes), loaded on demand
 - `write.js` – Handwriting (your letters → PDF) and Chat; self-check: `node tools/test_write.mjs`
-- `pdfjs/` – pdf.js 6.5 for PDFs in the reader (Apache-2.0, see `pdfjs/LICENSE.txt`)
+- `pdfjs/` – pdf.js 6.5 legacy build (runs on older Safari) for PDFs in the reader (Apache-2.0, see `pdfjs/LICENSE.txt`)
 - Chat needs the relay on handem.tech: `/opt/ipad-chat/relay.mjs`, service `ipad-chat-relay`, nginx `/chat-api/`, password + key in `/etc/ipad-chat.env` (never in this public repo)
 - `chess.js` – chess rules (chess.js 1.4, BSD-2)
 - `stockfish-19-lite-single.js/.wasm` – engine, unmodified (GPLv3, source: https://github.com/nmrugg/stockfish.js, https://github.com/official-stockfish/Stockfish)
