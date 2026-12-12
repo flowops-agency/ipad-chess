@@ -3,7 +3,7 @@
 Play vs. 10 named computer opponents (Stockfish) or a friend on one iPad, analysis board (with custom start position), game review (blunders/mistakes, accuracy, eval graph), opening names, puzzles in 10 themes with your own puzzle rating, clock, saved games, stats, themes, 2 piece styles, sounds, move animation, premoves, drawing arrows, opening trainer, daily puzzle, Puzzle Rush. Runs fully offline after one install.
 
 ## Install on the iPad (needs internet once)
-1. Open https://flowops-agency.github.io/ipad-chess/ in **Safari**.
+1. Open https://flowops-agency.github.io/ipad-chess/ in **Safari**. (If Add to Home Screen is blocked, e.g. on a school iPad: just use it in Safari, add it to Favorites, and open it at least once a week so Safari keeps its data.)
 2. Wait until the top right says **✓ Ready offline**.
 3. Tap Share → **Add to Home Screen** → Add.
 4. Always open it from the Home Screen icon (saved games live there). Test once with Wi-Fi off.

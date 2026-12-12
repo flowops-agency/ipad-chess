@@ -32,8 +32,8 @@ nav button.on { color:var(--text); background:var(--panel); }
 .screen.on { display:flex; }
 #play, #puzzles { flex-direction:row; }
 @media (orientation:portrait) { #play, #puzzles { flex-direction:column; align-items:center; } }
-.boardwrap { --size:min(calc(100vh - 90px - env(safe-area-inset-top)), calc(100vw - 390px)); width:var(--size); height:var(--size); flex:none; position:relative; margin-left:12px; }
-@media (orientation:portrait) { .boardwrap { --size:min(calc(100vw - 48px), calc(100vh - 500px)); } }
+.boardwrap { --size:min(calc(100dvh - 90px - env(safe-area-inset-top)), calc(100vw - 390px)); width:var(--size); height:var(--size); flex:none; position:relative; margin-left:12px; }
+@media (orientation:portrait) { .boardwrap { --size:min(calc(100vw - 48px), calc(100dvh - 520px)); } }
 .board { width:100%; height:100%; display:grid; grid-template:repeat(8,1fr)/repeat(8,1fr); border-radius:6px; overflow:hidden; touch-action:none; box-shadow:0 2px 10px #0003; }
 .sq { position:relative; background:var(--light); }
 .sq.d { background:var(--dark); }
