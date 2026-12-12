@@ -40,6 +40,7 @@ nav button.on { color:var(--text); background:var(--panel); }
 .sq.last::after, .sq.sel::after, .sq.hint::after { content:""; position:absolute; inset:0; background:#ffeb3b70; }
 .sq.sel::after { background:#4caf5080; }
 .sq.hint::after { background:#2196f380; }
+.sq.pre::after { content:""; position:absolute; inset:0; background:#e5393566; }
 .sq.check { background:radial-gradient(circle, #ff3b30 0%, #ff3b3088 40%, transparent 70%), var(--light); }
 .sq.d.check { background:radial-gradient(circle, #ff3b30 0%, #ff3b3088 40%, transparent 70%), var(--dark); }
 .sq img { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; }
@@ -143,6 +144,7 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
   <div class="boardwrap" id="pzBoard"></div>
   <div class="panel">
     <div class="seg" id="pzType"></div>
+    <select id="opSel" style="display:none"></select>
     <div class="card"><div class="big" id="pzMsg"></div><div class="muted" id="pzInfo"></div></div>
     <div class="row">
       <button id="pzHint">Hint</button><button id="pzSolution">Solution</button><button id="pzDraw" style="flex:0 0 auto">✏️</button><button class="primary" id="pzNext">Next</button>
@@ -163,16 +165,18 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
 <section id="settings" class="screen">
   <div class="card">
     <label class="opt">Board theme <select id="sTheme"><option value="">Classic wood</option><option value="t-green">Green</option><option value="t-blue">Blue</option><option value="t-gray">Gray</option></select></label>
+    <label class="opt">Piece style <select id="sPieces"><option value="">Classic</option><option value="merida">Merida</option></select></label>
     <label class="opt">Dark mode <input type="checkbox" id="sDark"></label>
     <label class="opt">Sounds <input type="checkbox" id="sSound"></label>
     <label class="opt">Show legal moves <input type="checkbox" id="sDots"></label>
     <label class="opt">Animate moves <input type="checkbox" id="sAnim"></label>
+    <label class="opt">Premoves (move while the computer thinks) <input type="checkbox" id="sPremove"></label>
     <label class="opt">Flip board each turn (vs. friend) <input type="checkbox" id="sAutoFlip"></label>
     <label class="opt">Chess clock for new games
       <select id="sClock"><option value="">Off</option><option value="1+0">1 + 0</option><option value="3+2">3 + 2</option><option value="5+0">5 + 0</option><option value="10+0">10 + 0</option><option value="15+10">15 + 10</option><option value="custom">Custom</option></select></label>
     <label class="opt" id="customRow">Custom: minutes / increment (sec) <span><input type="number" id="sMin" min="1" max="180"> <input type="number" id="sInc" min="0" max="60"></span></label>
   </div>
-  <p class="muted">Engine: Stockfish 19 (GPLv3). Puzzles and opening names: lichess.org databases (CC0). Pieces: cburnett.</p>
+  <p class="muted">Engine: Stockfish 19 (GPLv3). Puzzles and opening names: lichess.org databases (CC0). Pieces: cburnett (CC BY-SA), merida (GPLv2+).</p>
 </section>
 
 <dialog id="newDlg">
@@ -213,10 +217,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 const other = c => c === 'w' ? 'b' : 'w';
 const colorName = c => c === 'w' ? 'White' : 'Black';
+const pieceSrc = (c, t) => `pieces/${S.pieces ? S.pieces + '/' : ''}${c}${t.toUpperCase()}.svg`;
 const esc = s => String(s).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 // ---------- settings ----------
-const S = Object.assign({ theme: '', dark: false, sound: true, dots: true, anim: true, autoFlip: false, clock: '', min: 10, inc: 5, level: 3, color: 'w', mode: 'bot' }, load('settings', {}));
+const S = Object.assign({ theme: '', pieces: '', premove: true, dark: false, sound: true, dots: true, anim: true, autoFlip: false, clock: '', min: 10, inc: 5, level: 3, color: 'w', mode: 'bot' }, load('settings', {}));
 function applySettings() {
   document.body.className = [S.theme, S.dark ? 'dark' : ''].join(' ');
   $('customRow').style.display = S.clock === 'custom' ? '' : 'none';
@@ -228,10 +233,10 @@ function clockSetting() {
   return { base: Math.max(1, +m) * 60000, inc: Math.max(0, +i) * 1000 };
 }
 const clockLabel = c => c ? `${c.base / 60000} + ${c.inc / 1000}` : 'off';
-for (const [id, key] of [['sTheme', 'theme'], ['sClock', 'clock'], ['sMin', 'min'], ['sInc', 'inc']]) {
-  $(id).value = S[key]; $(id).onchange = e => { S[key] = e.target.value; applySettings(); };
+for (const [id, key] of [['sTheme', 'theme'], ['sPieces', 'pieces'], ['sClock', 'clock'], ['sMin', 'min'], ['sInc', 'inc']]) {
+  $(id).value = S[key]; $(id).onchange = e => { S[key] = e.target.value; applySettings(); renderPlay(); };
 }
-for (const [id, key] of [['sDark', 'dark'], ['sSound', 'sound'], ['sDots', 'dots'], ['sAnim', 'anim'], ['sAutoFlip', 'autoFlip']]) {
+for (const [id, key] of [['sDark', 'dark'], ['sSound', 'sound'], ['sDots', 'dots'], ['sAnim', 'anim'], ['sPremove', 'premove'], ['sAutoFlip', 'autoFlip']]) {
   $(id).checked = S[key]; $(id).onchange = e => { S[key] = e.target.checked; applySettings(); renderPlay(); };
 }
 applySettings();
@@ -299,14 +304,14 @@ const fmtEval = cp => Math.abs(cp) > 9000 ? `${cp > 0 ? '' : '-'}M${10000 - Math
 
 // ---------- board view (tap-tap and drag & drop) ----------
 class Board {
-  constructor(wrap, { canPick, onMove }) {
-    Object.assign(this, { wrap, canPick, onMove, orient: 'w', sel: null, marks: {}, prevFen: null, dragged: false, shapes: [], drawMode: false });
+  constructor(wrap, { canPick, onMove, premove, onTap }) {
+    Object.assign(this, { wrap, canPick, onMove, premove, onTap, orient: 'w', sel: null, marks: {}, prevFen: null, dragged: false, shapes: [], drawMode: false });
     this.el = document.createElement('div'); this.el.className = 'board'; wrap.prepend(this.el);
     this.el.addEventListener('pointerdown', e => this.down(e));
   }
   // marks: last [from,to], arrows [[uci,color]], hint square; anim: slide the last move if the position just changed
-  set(chess, { orient = this.orient, last, arrows = [], hint, anim } = {}) {
-    Object.assign(this, { chess, orient, marks: { last, arrows, hint } });
+  set(chess, { orient = this.orient, last, arrows = [], hint, anim, pre } = {}) {
+    Object.assign(this, { chess, orient, marks: { last, arrows, hint, pre } });
     if (this.sel && !this.canPick(this.sel)) this.sel = null;
     const fen = chess.fen(), slide = anim && S.anim && last && !this.dragged && this.prevFen && fen !== this.prevFen;
     if (fen !== this.prevFen) this.shapes = []; // your arrows/circles belong to one position
@@ -327,16 +332,22 @@ class Board {
     if (c < 0 || c > 7 || row < 0 || row > 7) return null;
     return this.orient === 'w' ? 'abcdefgh'[c] + (8 - row) : 'abcdefgh'[7 - c] + (row + 1);
   }
-  targets(sq) { return sq ? this.chess.moves({ square: sq, verbose: true }) : []; }
+  targets(sq) {
+    if (!sq) return [];
+    if (!this.premove?.()) return this.chess.moves({ square: sq, verbose: true });
+    // premove: moves as if it were our turn now (checked again for legality when it's played)
+    const f = this.chess.fen().split(' '); f[1] = f[1] === 'w' ? 'b' : 'w'; f[3] = '-';
+    try { return new Chess(f.join(' ')).moves({ square: sq, verbose: true }); } catch { return []; }
+  }
   render() {
     const { chess, orient, sel, marks } = this, files = 'abcdefgh', tg = S.dots ? this.targets(sel) : [];
     const checkSq = chess.inCheck() ? chess.findPiece({ type: 'k', color: chess.turn() })[0] : null;
     let html = '';
     for (let row = 0; row < 8; row++) for (let c = 0; c < 8; c++) {
       const f = orient === 'w' ? c : 7 - c, r = orient === 'w' ? 8 - row : row + 1, sq = files[f] + r, p = chess.get(sq);
-      const cls = ['sq', (f + r) % 2 ? 'd' : '', marks.last?.includes(sq) ? 'last' : '', sq === sel ? 'sel' : '', sq === marks.hint ? 'hint' : '',
+      const cls = ['sq', (f + r) % 2 ? 'd' : '', marks.last?.includes(sq) ? 'last' : '', sq === sel ? 'sel' : '', sq === marks.hint ? 'hint' : '', marks.pre?.includes(sq) ? 'pre' : '',
         sq === checkSq ? 'check' : '', tg.some(m => m.to === sq) ? 'dot' + (p ? ' cap' : '') : ''].join(' ');
-      html += `<div class="${cls}" data-sq="${sq}">${p ? `<img src="pieces/${p.color}${p.type.toUpperCase()}.svg">` : ''}` +
+      html += `<div class="${cls}" data-sq="${sq}">${p ? `<img src="${pieceSrc(p.color, p.type)}">` : ''}` +
         (row === 7 ? `<span class="coord f">${files[f]}</span>` : '') + (c === 0 ? `<span class="coord r">${r}</span>` : '') + '</div>';
     }
     this.el.innerHTML = html;
@@ -383,7 +394,7 @@ class Board {
   askPromo(color) {
     return new Promise(res => {
       const d = document.createElement('div'); d.className = 'promo';
-      d.innerHTML = 'qrbn'.split('').map(t => `<button data-t="${t}"><img src="pieces/${color}${t.toUpperCase()}.svg"></button>`).join('');
+      d.innerHTML = 'qrbn'.split('').map(t => `<button data-t="${t}"><img src="${pieceSrc(color, t)}"></button>`).join('');
       d.onpointerdown = e => { e.stopPropagation(); d.remove(); res(e.target.closest('button')?.dataset.t); };
       this.wrap.append(d);
     });
@@ -392,6 +403,7 @@ class Board {
     const sq = this.sqAt(e.clientX, e.clientY);
     if (!sq) return;
     if (this.drawMode) return this.drawDown(sq);
+    this.onTap?.(sq);
     if (this.sel && this.sel !== sq && await this.tryMove(this.sel, sq, false)) return;
     if (!this.canPick(sq)) { this.sel = null; this.render(); return; }
     const reselect = this.sel === sq;
@@ -426,15 +438,20 @@ let OPENINGS = {};
 fetch('openings.json').then(r => r.json()).then(o => { OPENINGS = o; renderPlay(); });
 
 let G; // current game state (saved)
-let game = new Chess(), view = null, hintArrow = null, botToken = 0, thinking = false, shownPly = 0, live = null, reviewing = false;
+let game = new Chess(), view = null, hintArrow = null, botToken = 0, thinking = false, shownPly = 0, live = null, reviewing = false, premove = null, showThreat = false;
+const premoving = () => S.premove && G?.mode === 'bot' && thinking && view === null && !G.result;
 const playBoard = new Board($('playBoard'), {
   canPick: sq => {
-    const p = boardAtView().get(sq);
-    if (!p || G.result || thinking || reviewing || p.color !== boardAtView().turn()) return false;
+    const b = boardAtView(), p = b.get(sq);
+    if (!p || G.result || reviewing) return false;
+    if (premoving()) return p.color !== G.bot;
+    if (thinking || p.color !== b.turn()) return false;
     if (G.mode === 'analysis') return true; // analysis: move from any point, the rest of the line is replaced
     return view === null && (G.mode === 'friend' || p.color !== G.bot);
   },
-  onMove: m => userMove(m),
+  onMove: m => { if (premoving()) { premove = m; renderPlay(); } else userMove(m); },
+  premove: premoving,
+  onTap: () => { if (premove) { premove = null; renderPlay(); } }, // any tap cancels a queued premove
 });
 const fromStart = () => new Chess(G.startFen || undefined);
 
@@ -442,7 +459,7 @@ function newGame(opts) {
   const clock = opts.mode === 'analysis' ? null : clockSetting();
   G = { mode: opts.mode, bot: opts.mode === 'bot' ? other(opts.color) : null, level: opts.level, orient: opts.mode === 'bot' ? opts.color : 'w',
     clock, times: clock ? [clock.base, clock.base] : null, result: null, pgn: '', startFen: opts.fen || null, review: null };
-  game = fromStart(); view = null; hintArrow = null; botToken++; thinking = false;
+  game = fromStart(); view = null; hintArrow = null; botToken++; thinking = false; premove = null;
   if (G.mode === 'bot' && opts.fen) G.orient = game.turn() === G.bot ? other(G.bot) : game.turn();
   game.setHeader('White', G.bot === 'w' ? `${botName(G.level)}` : G.mode === 'analysis' ? 'Analysis' : 'Player');
   game.setHeader('Black', G.bot === 'b' ? `${botName(G.level)}` : G.mode === 'bot' ? 'Player' : G.mode === 'analysis' ? 'Analysis' : 'Friend');
@@ -452,7 +469,7 @@ function newGame(opts) {
 function restore(saved) {
   G = saved; game = fromStart();
   if (G.pgn) game.loadPgn(G.pgn);
-  view = null; hintArrow = null; botToken++; thinking = false;
+  view = null; hintArrow = null; botToken++; thinking = false; premove = null;
   afterChange();
 }
 function save() { G.pgn = game.pgn(); store('current', G); }
@@ -507,9 +524,15 @@ async function botMove() {
   if (token !== botToken) return; // game changed meanwhile (undo / new game)
   thinking = false;
   doMove(uciMove(uci));
+  if (premove) { // play the queued premove if it is still legal
+    const m = premove; premove = null;
+    if (!G.result && game.moves({ verbose: true }).some(x => x.from === m.from && x.to === m.to)) setTimeout(() => doMove(m), 120);
+    else renderPlay();
+  }
 }
 
 function undo() {
+  premove = null;
   if (thinking) { botToken++; thinking = false; }
   else if (game.history().length) {
     game.undo();
@@ -543,6 +566,14 @@ function liveAnalysis() {
       for (const u of l.pv.slice(0, 8)) { try { san.push(c.move(uciMove(u)).san); } catch { break; } }
       return { cp: whiteCp(l, b.turn()), san: san.join(' '), uci: l.pv[0] };
     }) };
+    if (showThreat && !b.inCheck()) { // threat = what the opponent would play if it were their move
+      const f = fen.split(' '); f[1] = f[1] === 'w' ? 'b' : 'w'; f[3] = '-';
+      try {
+        const nf = f.join(' '), r = await engine.search(nf, { movetime: 500 });
+        if (boardAtView().fen() !== fen) return;
+        live.threat = { uci: r.best, san: new Chess(nf).move(uciMove(r.best)).san };
+      } catch {}
+    }
     renderPlay();
   }, 250);
 }
@@ -603,7 +634,7 @@ function material(b) {
   const out = {}, score = c => Object.keys(val).reduce((a, t) => a + val[t] * (have[c][t] || 0), 0);
   for (const c of ['w', 'b']) {
     const opp = other(c);
-    out[c] = { imgs: Object.keys(val).map(t => `<img src="pieces/${opp}${t.toUpperCase()}.svg">`.repeat(Math.max(0, start[t] - (have[opp][t] || 0)))).join(''),
+    out[c] = { imgs: Object.keys(val).map(t => `<img src="${pieceSrc(opp, t)}">`.repeat(Math.max(0, start[t] - (have[opp][t] || 0)))).join(''),
       lead: score(c) - score(opp) };
   }
   return out;
@@ -615,9 +646,9 @@ function renderPlay() {
   const orient = orientation();
   const arrows = [];
   if (view === null && hintArrow) arrows.push([hintArrow, '#1e88e5']);
-  if (G.mode === 'analysis' && live?.fen === b.fen()) arrows.push([live.lines[0]?.uci, '#1e88e5']);
+  if (G.mode === 'analysis' && live?.fen === b.fen()) { arrows.push([live.lines[0]?.uci, '#1e88e5']); if (showThreat && live.threat) arrows.push([live.threat.uci, '#e53935']); }
   if (rv && ply > 0 && rv.marks[ply - 1].q !== 'best') arrows.push([rv.best[ply - 1], '#2e9d4e']);
-  playBoard.set(b, { orient, last: last && [last.from, last.to], arrows, anim: ply === shownPly + 1 });
+  playBoard.set(b, { orient, last: last && [last.from, last.to], arrows, anim: ply === shownPly + 1, pre: premove && [premove.from, premove.to] });
   shownPly = ply;
   // eval bar: review or analysis
   const cp = rv ? rv.evals[ply] : G.mode === 'analysis' && live?.fen === b.fen() ? live.lines[0]?.cp : null;
@@ -649,7 +680,9 @@ function renderPlay() {
   $('opening').textContent = op;
   // engine lines (analysis)
   $('lines').style.display = G.mode === 'analysis' ? '' : 'none';
-  if (G.mode === 'analysis') $('lines').innerHTML = live?.fen === b.fen() ? live.lines.map(l => `<div><b>${fmtEval(l.cp)}</b> ${esc(l.san)}</div>`).join('') : `<div class="muted">${b.isGameOver() ? 'Game over' : 'Engine thinking…'}</div>`;
+  if (G.mode === 'analysis') $('lines').innerHTML = `<button id="thrBtn" class="${showThreat ? 'on' : ''}" style="float:right;padding:4px 10px;font-size:13px">Show threat</button>` +
+    (live?.fen === b.fen() ? live.lines.map(l => `<div><b>${fmtEval(l.cp)}</b> ${esc(l.san)}</div>`).join('') + (showThreat && live.threat ? `<div class="bad">Threat: ${esc(live.threat.san)}</div>` : '')
+      : `<div class="muted">${b.isGameOver() ? 'Game over' : 'Engine thinking…'}</div>`);
   // review summary + graph
   $('reviewCard').style.display = rv ? '' : 'none';
   if (rv) {
@@ -688,6 +721,7 @@ $('navBack').onclick = () => setView((view ?? game.history().length) - 1);
 $('navFwd').onclick = () => view !== null && setView(view + 1);
 $('navEnd').onclick = () => setView(null);
 $('btnUndo').onclick = undo;
+$('lines').onclick = e => { if (e.target.id === 'thrBtn') { showThreat = !showThreat; live = null; renderPlay(); liveAnalysis(); } };
 $('btnHint').onclick = hint;
 $('btnReview').onclick = review;
 $('btnAnalyze').onclick = () => { // continue this game as a free analysis board
@@ -821,12 +855,22 @@ $('btnPgn').onclick = async () => {
 // ---------- puzzles ----------
 const CATS = { mateIn1: 'Mate in 1', mateIn2: 'Mate in 2', mateIn3: 'Mate in 3', fork: 'Fork', pin: 'Pin', skewer: 'Skewer',
   discoveredAttack: 'Discovered attack', hangingPiece: 'Hanging piece', sacrifice: 'Sacrifice', endgame: 'Endgame', mixed: 'Mixed',
-  missed: 'My mistakes', rush: 'Puzzle Rush ⏱' };
+  missed: 'My mistakes', rush: 'Puzzle Rush ⏱', daily: 'Daily ☀', openings: 'Openings 📖' };
+// opening trainer lines: [name, your color, moves]
+const OPEN_LINES = [['Italian Game', 'w', 'e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+'], ['Ruy Lopez', 'w', 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3'],
+  ['Scotch Game', 'w', 'e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6'], ["Queen's Gambit Declined", 'w', 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3'],
+  ['London System', 'w', 'd4 d5 Bf4 Nf6 e3 e6 Nf3 c5 c3 Nc6 Nbd2'], ['English Opening', 'w', 'c4 e5 Nc3 Nf6 Nf3 Nc6 g3 d5 cxd5 Nxd5'],
+  ['Sicilian Najdorf', 'b', 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6'], ['French Defense', 'b', 'e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7 e5 Nfd7'],
+  ['Caro-Kann Defense', 'b', 'e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6'], ['Scandinavian Defense', 'b', 'e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6'],
+  ["King's Indian Defense", 'b', 'd4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5'], ['Slav Defense', 'b', 'd4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5']];
+const localDate = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA'); // YYYY-MM-DD
 const mateN = cat => +(cat.match(/^mateIn(\d)$/)?.[1] || 0);
 const GEN_RATING = { 1: 900, 2: 1300, 3: 1700 }; // rough rating for engine-made puzzles
 let PUZ = null, pz = null, pzCat = 'mateIn1', pzToken = 0;
-const P = Object.assign({ rating: 1000, games: 0, done: {}, solved: 0, failed: 0, streak: 0, best: 0, missed: [], rushBest: 0 }, load('pz', {}));
+const P = Object.assign({ rating: 1000, games: 0, done: {}, solved: 0, failed: 0, streak: 0, best: 0, missed: [], rushBest: 0, open: {}, daily: null, dailyStreak: 0 }, load('pz', {}));
 delete P.idx; // old progress format
+$('opSel').innerHTML = OPEN_LINES.map(([n, c], i) => `<option value="${i}">${n} (as ${colorName(c)})</option>`).join('');
+$('opSel').onchange = () => nextPuzzle();
 $('pzType').innerHTML = Object.entries(CATS).map(([k, v]) => `<button data-c="${k}" class="${k === pzCat ? 'on' : ''}">${v}</button>`).join('');
 const pzBoard = new Board($('pzBoard'), {
   canPick: sq => { const p = pz?.chess.get(sq); return pz?.state === 'play' && p && p.color === pz.player; },
@@ -848,12 +892,31 @@ function pickPuzzle(cat, rating = P.rating) {
   }
   return puzzleAt(cat, near[Math.floor(Math.random() * near.length)]);
 }
-// Puzzle Rush: 3 minutes, puzzles get harder, 3 mistakes and it's over
-let rush = null, rushTimer;
+function dailyPuzzle() { // same puzzle for everyone on a given day, picked from the date
+  const d = localDate(); let h = 0;
+  for (const ch of d) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const cats = Object.keys(PUZ), cat = cats[h % cats.length], i = (h >>> 4) % PUZ[cat].length;
+  return { ...puzzleAt(cat, i), daily: d, label: `Daily puzzle · ${d}${P.daily === d ? ' · already solved ✓' : ''} · day streak ${P.dailyStreak}` };
+}
+function openingPuzzle() {
+  const [name, color, line] = OPEN_LINES[+$('opSel').value], c = new Chess();
+  return { cat: 'openings', opening: name, fen: c.fen(), moves: line.split(' ').map(san => c.move(san).lan), player: color,
+    label: `${name} · you play ${colorName(color)} · learned ${P.open[name] || 0}×` };
+}
+// Puzzle Rush: 3 minutes, puzzles get harder, 3 mistakes and it's over. Pauses when you leave it.
+let rush = load('rush', null), rushTimer;
 function startRush() {
   rush = { end: Date.now() + 180000, score: 0, strikes: 0, rating: 600 };
-  clearInterval(rushTimer);
-  rushTimer = setInterval(() => rush && (Date.now() >= rush.end ? endRush() : rushInfo()), 250);
+  tickRush();
+}
+function tickRush() { clearInterval(rushTimer); rushTimer = setInterval(() => rush && (Date.now() >= rush.end ? endRush() : rushInfo()), 250); }
+function pauseRush() {
+  if (!rush || rush.paused) return;
+  clearInterval(rushTimer); rush.left = rush.end - Date.now(); rush.paused = true; store('rush', rush);
+}
+function resumeRush() {
+  if (!rush?.paused) return;
+  rush.end = Date.now() + rush.left; rush.paused = false; store('rush', null); tickRush();
 }
 function rushInfo() {
   const t = Math.max(0, Math.ceil((rush.end - Date.now()) / 1000));
@@ -861,7 +924,7 @@ function rushInfo() {
 }
 function endRush() {
   clearInterval(rushTimer); pzToken++;
-  const s = rush.score; rush = null;
+  const s = rush.score; rush = null; store('rush', null);
   P.rushBest = Math.max(P.rushBest, s); store('pz', P);
   if (pz) pz.state = 'done';
   renderPz();
@@ -872,11 +935,13 @@ async function nextPuzzle() {
   const my = ++pzToken;
   PUZ ??= await (await fetch('puzzles.json')).json();
   if (my !== pzToken) return;
-  if (pzCat === 'rush' && !rush) startRush();
+  const inRush = pzCat === 'rush';
+  if (inRush) rush ? resumeRush() : startRush();
+  $('opSel').style.display = pzCat === 'openings' ? '' : 'none';
   if (pzCat === 'missed' && !P.missed.length) { $('pzMsg').textContent = 'No mistakes to review 🎉'; $('pzInfo').textContent = 'Puzzles you get wrong show up here for another try.'; renderPzStats(); return; }
   const cat = pzCat === 'mixed' || pzCat === 'rush' ? Object.keys(PUZ)[Math.floor(Math.random() * Object.keys(PUZ).length)] : pzCat === 'missed' ? P.missed[0][0] : pzCat;
-  let p = pzCat === 'missed' ? { ...puzzleAt(...P.missed[0]), missed: true } : pickPuzzle(cat, rush ? rush.rating : P.rating);
-  if (rush) p.rush = true;
+  let p = pzCat === 'missed' ? { ...puzzleAt(...P.missed[0]), missed: true } : pzCat === 'daily' ? dailyPuzzle() : pzCat === 'openings' ? openingPuzzle() : pickPuzzle(cat, inRush ? rush.rating : P.rating);
+  if (inRush && p) p.rush = true;
   if (!p && mateN(cat)) {
     const gen = load('gen' + mateN(cat), []);
     if (!gen.length) { $('pzMsg').textContent = 'Creating a new puzzle…'; $('pzInfo').textContent = `All Lichess ${CATS[cat]} puzzles done — Stockfish is generating fresh ones on this iPad.`; runGenerator(); return; }
@@ -885,22 +950,27 @@ async function nextPuzzle() {
   if (!p) { $('pzMsg').textContent = `All ${CATS[cat]} puzzles solved!`; $('pzInfo').textContent = 'Pick another category.'; renderPzStats(); return; }
   runGenerator();
   const chess = new Chess(p.fen);
-  pz = { ...p, chess, step: 0, player: other(chess.turn()), state: 'intro', failed: false, last: null, hint: null };
+  pz = { ...p, chess, step: 0, player: p.player ?? other(chess.turn()), state: 'intro', failed: false, last: null, hint: null };
   $('pzMsg').textContent = ''; $('pzInfo').textContent = p.label;
-  if (rush) rushInfo();
+  if (inRush) rushInfo();
   renderPz();
+  if (chess.turn() === pz.player) return pzPrompt(); // opening trainer as White starts with your move
   await sleep(600);
   if (my === pzToken) pzAuto();
 }
 function pzAuto() { // play the opponent's move from the solution line
   const m = pz.chess.move(uciMove(pz.moves[pz.step++]));
   pz.last = [m.from, m.to]; moveSound(m, pz.chess);
+  pz.step >= pz.moves.length ? pzDone() : pzPrompt(); // opening lines may end on the opponent's move
+}
+function pzPrompt() {
   pz.state = 'play';
   const n = mateN(pz.cat);
-  $('pzMsg').textContent = `${colorName(pz.player)} to move — ${n ? `find mate in ${n}` : 'find the best move'}`;
+  $('pzMsg').textContent = pz.opening ? `${pz.opening} — your move` : `${colorName(pz.player)} to move — ${n ? `find mate in ${n}` : 'find the best move'}`;
   renderPz();
 }
 function pzFail() {
+  if (pz.opening) { pz.failed = true; return; }
   if (pz.failed || pz.rush) return;
   pz.failed = true; P.failed++; P.streak = 0; rate(false);
   if (pz.i !== undefined && !pz.missed && !P.missed.some(([c, i]) => c === pz.cat && i === pz.i)) P.missed.push([pz.cat, pz.i]);
@@ -930,11 +1000,21 @@ async function pzUserMove(m) {
     $('pzMsg').innerHTML = '<span class="bad">Not the move — try again</span>';
     const cur = pz; pz.state = 'wait'; renderPz(); await sleep(600);
     if (pz !== cur) return;
-    pz.chess.undo(); pz.last = null; pz.state = 'play'; renderPz();
+    pz.chess.undo(); pz.last = null; pz.state = 'play';
+    if (pz.opening) { pz.hint = want.slice(0, 2); $('pzMsg').textContent = 'Not the book move — the piece to move is marked'; }
+    renderPz();
   }
 }
 function pzDone() {
   pz.state = 'done';
+  if (pz.opening) {
+    if (!pz.failed) { P.open[pz.opening] = (P.open[pz.opening] || 0) + 1; store('pz', P); sound.good(); }
+    $('pzMsg').innerHTML = pz.failed ? 'Line complete (with mistakes) — tap Next to repeat' : '<span class="ok">Line complete ✓</span> — tap Next to repeat';
+    return renderPz();
+  }
+  if (pz.daily && P.daily !== pz.daily) { // day streak
+    P.dailyStreak = P.daily === localDate(Date.now() - 864e5) ? P.dailyStreak + 1 : 1; P.daily = pz.daily;
+  }
   if (pz.rush) {
     rush.score++; rush.rating += 50; sound.good();
     $('pzMsg').innerHTML = '<span class="ok">✓</span>'; renderPz(); rushInfo();
@@ -947,9 +1027,9 @@ function pzDone() {
   renderPz();
 }
 function pzAdvance() { // mark this puzzle as done
-  if (pz.rush) return;
+  if (pz.rush || pz.opening) return;
   if (pz.missed) { const e = P.missed.shift(); if (pz.failed || pz.state !== 'done') P.missed.push(e); } // solved cleanly = removed
-  else if (pz.i !== undefined) (P.done[pz.cat] ??= []).push(pz.i);
+  else if (pz.i !== undefined && !(P.done[pz.cat] ??= []).includes(pz.i)) P.done[pz.cat].push(pz.i);
   else { const k = 'gen' + mateN(pz.cat), gen = load(k, []); gen.shift(); store(k, gen); }
   store('pz', P);
 }
@@ -968,7 +1048,7 @@ async function pzShowSolution() {
 function renderPzStats() {
   const tot = P.solved + P.failed, done = c => (P.done[c] || []).length;
   $('pzStats').innerHTML = `Rating: <b>${Math.round(P.rating)}</b> · Solved first try: <b>${P.solved}</b> of ${tot} · Streak: <b>${P.streak}</b> · Best: <b>${P.best}</b><br>` +
-    (PUZ?.[pzCat] ? `${CATS[pzCat]}: ${done(pzCat)} of ${PUZ[pzCat].length} done · ` : '') + `Mistakes to retry: ${P.missed.length} · Rush best: ${P.rushBest}`;
+    (PUZ?.[pzCat] ? `${CATS[pzCat]}: ${done(pzCat)} of ${PUZ[pzCat].length} done · ` : '') + `Mistakes to retry: ${P.missed.length} · Rush best: ${P.rushBest} · Daily streak: ${P.dailyStreak}`;
 }
 function renderPz() {
   renderPzStats();
@@ -979,7 +1059,7 @@ function renderPz() {
 }
 $('pzType').onclick = e => {
   const c = e.target.dataset.c; if (!c) return;
-  if (rush) { clearInterval(rushTimer); rush = null; }
+  pauseRush();
   pzCat = c; $('pzType').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.c === c));
   nextPuzzle();
 };
@@ -1046,7 +1126,8 @@ function show(tab) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === tab));
   if (tab === 'games') renderGames();
-  if (tab === 'puzzles') pz ? (renderPz(), runGenerator()) : nextPuzzle();
+  if (tab !== 'puzzles') pauseRush();
+  if (tab === 'puzzles') { if (pzCat === 'rush') resumeRush(); pz ? (renderPz(), runGenerator()) : nextPuzzle(); }
   if (tab === 'play') renderPlay();
 }
 document.querySelector('nav').onclick = e => e.target.dataset.tab && show(e.target.dataset.tab);
@@ -1058,6 +1139,7 @@ const keepAwake = async () => {
   try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch {}
 };
 document.addEventListener('pointerdown', keepAwake); document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRush(); else if (pzCat === 'rush' && $('puzzles').classList.contains('on')) resumeRush(); });
 
 // ---------- start ----------
 const cur = load('current', null);

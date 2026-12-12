@@ -1,7 +1,7 @@
 // Offline cache. Bump VERSION on every publish so iPads pick up the update next time they're online.
-const VERSION = 'chess-v3';
+const VERSION = 'chess-v4';
 const FILES = ['./', 'index.html', 'chess.js', 'stockfish-19-lite-single.js', 'stockfish-19-lite-single.wasm', 'puzzles.json', 'openings.json', 'manifest.json', 'icon.png',
-  ...['K', 'Q', 'R', 'B', 'N', 'P'].flatMap(p => [`pieces/w${p}.svg`, `pieces/b${p}.svg`])];
+  ...['', 'merida/'].flatMap(d => ['K', 'Q', 'R', 'B', 'N', 'P'].flatMap(p => [`pieces/${d}w${p}.svg`, `pieces/${d}b${p}.svg`]))];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())));
