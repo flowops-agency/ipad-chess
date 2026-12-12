@@ -738,7 +738,9 @@ $('btnAnalyze').onclick = () => { // continue this game as a free analysis board
 };
 $('btnFlip').onclick = () => { G.orient = other(G.orient); save(); renderPlay(); };
 for (const [btn, board] of [['btnDraw', () => playBoard], ['pzDraw', () => pzBoard]]) $(btn).onclick = () => {
-  const b = board(); b.drawMode = !b.drawMode; b.sel = null; $(btn).classList.toggle('on', b.drawMode); b.render();
+  const b = board(); b.drawMode = !b.drawMode; b.sel = null;
+  if (!b.drawMode) b.shapes = []; // switching drawing off wipes the drawings
+  $(btn).classList.toggle('on', b.drawMode); b.render();
 };
 $('btnResign').onclick = () => {
   const loser = G.mode === 'bot' ? other(G.bot) : game.turn();
