@@ -1,0 +1,341 @@
+// "Handwriting" (your own letters -> PDF for GoodNotes) and "Chat" (AI models via the password relay on handem.tech).
+// Loaded on demand by extras.js.
+import { load, store, esc, show } from './extras.js';
+
+const CSS = `
+.hwsplit { flex:1; min-height:0; display:flex; gap:10px; }
+.hwchars { width:230px; flex:none; overflow-y:auto; display:flex; flex-wrap:wrap; gap:4px; align-content:flex-start; }
+.hwchars button { width:40px; height:40px; padding:0; font-size:18px; position:relative; }
+.hwchars button.ok { border-color:#43a047; } .hwchars button i { position:absolute; right:2px; bottom:0; font-size:10px; font-style:normal; opacity:.7; }
+.hwmain { flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; align-items:center; }
+#hwpad { width:min(100%, calc(62cqh * 1.125)); aspect-ratio:9/8; background:#fff; border-radius:10px; touch-action:none; box-shadow:0 1px 4px #0003; }
+.hwvars { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+.hwvars span { position:relative; } .hwvars canvas { width:72px; height:64px; background:#fff; border-radius:6px; border:1px solid var(--line); }
+.hwvars b { position:absolute; top:-6px; right:-6px; background:#e53935; color:#fff; border-radius:50%; width:20px; height:20px; font-size:13px; display:flex; align-items:center; justify-content:center; }
+#hwtext { height:15cqh; resize:none; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+#hwprev { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center; gap:10px; }
+#hwprev canvas { width:min(100%, 640px); box-shadow:0 1px 4px #0003; }
+@container (max-width:600px) { .hwsplit { flex-direction:column; } .hwchars { width:auto; max-height:25%; } }
+#chatlog { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:4px; -webkit-user-select:text; user-select:text; }
+.msg { max-width:85%; padding:10px 14px; border-radius:14px; line-height:1.5; overflow-wrap:anywhere; }
+.msg.user { align-self:flex-end; background:var(--accent); color:#fff; white-space:pre-wrap; }
+.msg.assistant { align-self:flex-start; background:var(--panel); border:1px solid var(--line); }
+.msg pre { white-space:pre-wrap; background:#0001; padding:8px; border-radius:8px; } .msg code { background:#0001; padding:0 3px; border-radius:4px; }
+.msg .tools { margin-top:6px; } .msg .tools button { padding:4px 10px; font-size:13px; }
+#chatin { flex:1; min-height:44px; max-height:20cqh; resize:none; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+.chatset { display:grid; gap:6px; } .chatset textarea, .chatset input { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+.chatset textarea { height:90px; resize:vertical; }
+`;
+let cssDone;
+const css = () => cssDone ||= (document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`), true);
+const seg = (id, opts, cur) => `<span class="seg" id="${id}" style="margin:0">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+
+// ---------- Handwriting ----------
+// A letter is stored as pen strokes in "x-height units": baseline y=0, x-height line y=-1, ascender line y=-2, descender line y=+1.
+// Glyph = { w: width, s: [[x,y,x,y,...], ...] }. All saved letters: load('hw') = { char: [glyph, ...] }.
+const CHARS = [...'abcdefghijklmnopqrstuvwxyzäöüß', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ', ...'0123456789', ...'.,:;!?-\'"„“()/+=%&€@'];
+const LOWER = /^[a-zäöüß]$/;
+const MM = 72 / 25.4, PAGE = [210 * MM, 297 * MM]; // A4 in PDF points
+export const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+// Page geometry. Baselines sit exactly on the ruled lines; on squared paper the line pitch is a whole number of 5 mm squares.
+export function geometry(o) {
+  const xh = [2, 2.5, 3][o.size] * MM, grid = 5 * MM;
+  const L = o.paper === 'squared' ? (o.size === 0 ? grid : 2 * grid) : xh * 3.4;
+  return { xh, L, grid, left: 20 * MM, right: PAGE[0] - 15 * MM, top: 25 * MM, bottom: PAGE[1] - 15 * MM };
+}
+function paper(ctx, o) { // adds the paper's lines to the current path
+  const g = geometry(o);
+  if (o.paper === 'lined') for (let y = g.top + g.L; y <= g.bottom; y += g.L) { ctx.moveTo(10 * MM, y); ctx.lineTo(PAGE[0] - 10 * MM, y); }
+  if (o.paper === 'squared') {
+    for (let y = g.grid; y < PAGE[1] - 1; y += g.grid) { ctx.moveTo(0, y); ctx.lineTo(PAGE[0], y); }
+    for (let x = g.grid; x < PAGE[0] - 1; x += g.grid) { ctx.moveTo(x, 0); ctx.lineTo(x, PAGE[1]); }
+  }
+}
+function strokePath(ctx, s) { // smooth curve through the pen points
+  ctx.moveTo(s[0], s[1]);
+  if (s.length === 2) return ctx.lineTo(s[0] + 0.3, s[1]); // a dot
+  for (let i = 2; i < s.length - 2; i += 2) ctx.quadraticCurveTo(s[i], s[i + 1], (s[i] + s[i + 2]) / 2, (s[i + 1] + s[i + 3]) / 2);
+  ctx.lineTo(s[s.length - 2], s[s.length - 1]);
+}
+
+// Turns text into pages of pen strokes (in PDF points). Same seed + same text = same result, so preview and PDF match.
+export function layout(text, glyphs, o, seed) {
+  const R = rng(seed), J = a => (R() * 2 - 1) * a, g = geometry(o), missing = new Set();
+  const find = ch => [ch, ch.toLowerCase(), ch.toUpperCase()].map(c => glyphs[c]).find(v => v?.length);
+  const pages = []; let page, base, x;
+  const newLine = () => {
+    base = page ? base + g.L : Infinity;
+    if (base > g.bottom) { page = { strokes: [] }; pages.push(page); base = g.top + g.L; }
+    x = g.left + J(0.15) * g.xh;
+  };
+  const word = w => { // builds one word at x=0 on baseline 0
+    const out = []; let wx = 0, prev = null;
+    for (const ch of w) {
+      const v = find(ch);
+      if (!v) { missing.add(ch); wx += g.xh * 0.6; prev = null; continue; }
+      const gl = v[Math.floor(R() * v.length)], k = g.xh * (1 + J(0.05)), sh = J(0.06), dy = J(0.05) * g.xh;
+      const strokes = gl.s.map(s => s.map((n, i) => i % 2 ? n * k + dy : wx + (n - s[i + 1] * sh) * k));
+      const entry = strokes.map(s => [s[0], s[1]]).filter(p => p[1] > -1.3 * g.xh).sort((a, b) => a[0] - b[0])[0];
+      if (o.connect && prev && LOWER.test(ch) && entry && Math.hypot(entry[0] - prev[0], entry[1] - prev[1]) < 1.3 * g.xh) {
+        const [x0, y0] = prev, [x1, y1] = entry, cx = (x0 + x1) / 2, cy = Math.max(y0, y1), join = [];
+        for (let t = 0; t <= 1.001; t += 0.2) join.push((1 - t) ** 2 * x0 + 2 * t * (1 - t) * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * t * (1 - t) * cy + t * t * y1);
+        out.push(join);
+      }
+      out.push(...strokes);
+      const ends = strokes.map(s => [s[s.length - 2], s[s.length - 1]]).filter(p => p[1] > -1.3 * g.xh).sort((a, b) => b[0] - a[0]);
+      prev = LOWER.test(ch) ? ends[0] : null;
+      wx += gl.w * k + g.xh * (0.2 + J(0.06));
+    }
+    return { strokes: out, w: wx };
+  };
+  newLine();
+  text.split('\n').forEach((para, pi) => {
+    if (pi) newLine();
+    for (const w of para.split(/\s+/).filter(Boolean)) {
+      const b = word(w);
+      // shortcut: a single word wider than the line runs past the margin; split long words if that ever matters
+      if (x + b.w > g.right && x > g.left + g.xh) newLine();
+      const y = base + J(0.04) * g.xh, ox = x;
+      page.strokes.push(...b.strokes.map(s => s.map((n, i) => i % 2 ? n + y : n + ox)));
+      x += b.w + g.xh * (0.75 + J(0.15));
+    }
+  });
+  return { pages, missing: [...missing] };
+}
+
+const INK = { blue: [0.1, 0.2, 0.55], black: [0.1, 0.1, 0.12] };
+const penWidth = o => Math.max(0.35 * MM, geometry(o).xh * 0.13);
+function drawPage(cv, pg, o) {
+  const k = cv.width / PAGE[0], ctx = cv.getContext('2d');
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PAGE[0], PAGE[1]);
+  ctx.beginPath(); paper(ctx, o); ctx.strokeStyle = o.paper === 'lined' ? '#9fb3d6' : '#c5cfe0'; ctx.lineWidth = o.paper === 'lined' ? 0.5 : 0.3; ctx.stroke();
+  ctx.beginPath(); pg.strokes.forEach(s => strokePath(ctx, s));
+  ctx.strokeStyle = `rgb(${INK[o.ink].map(c => c * 255)})`; ctx.lineWidth = penWidth(o); ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke();
+}
+
+// Minimal PDF writer: vector strokes, one compressed content stream per page.
+const f = v => String(Math.round(v * 100) / 100);
+function pdfCtx(out) { // canvas-like recorder that writes PDF path operators (PDF's y axis points up)
+  let cx = 0, cy = 0; const P = (x, y) => `${f(x)} ${f(PAGE[1] - y)}`;
+  return {
+    moveTo(x, y) { out.push(P(x, y) + ' m'); cx = x; cy = y; },
+    lineTo(x, y) { out.push(P(x, y) + ' l'); cx = x; cy = y; },
+    quadraticCurveTo(qx, qy, x, y) { out.push(`${P(cx + 2 / 3 * (qx - cx), cy + 2 / 3 * (qy - cy))} ${P(x + 2 / 3 * (qx - x), y + 2 / 3 * (qy - y))} ${P(x, y)} c`); cx = x; cy = y; },
+  };
+}
+const deflate = async s => new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+export async function makePdf(pages, o) {
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const add = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, ...body) => { offs[n] = len; add(`${n} 0 obj\n`); body.forEach(add); add('\nendobj\n'); };
+  add('%PDF-1.4\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + 2 * i} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  for (const [i, pg] of pages.entries()) {
+    const ops = [], ctx = pdfCtx(ops);
+    ops.push(o.paper === 'lined' ? '0.62 0.7 0.84 RG 0.5 w' : '0.77 0.81 0.88 RG 0.3 w'); paper(ctx, o); ops.push('S');
+    ops.push(`${INK[o.ink].join(' ')} RG ${f(penWidth(o))} w 1 J 1 j`); pg.strokes.forEach(s => strokePath(ctx, s)); ops.push('S');
+    const data = await deflate(ops.join('\n'));
+    obj(3 + 2 * i, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PAGE[0])} ${f(PAGE[1])}] /Contents ${4 + 2 * i} 0 R >>`);
+    obj(4 + 2 * i, `<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`, data, '\nendstream');
+  }
+  const xref = len, n = 3 + 2 * pages.length;
+  add(`xref\n0 ${n}\n0000000000 65535 f \n${offs.slice(1).map(x => String(x).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+export function handwriting(el) {
+  css();
+  const glyphs = load('hw', {});
+  const mode = load('hwMode', Object.keys(glyphs).length ? 'write' : 'teach');
+  el.innerHTML = `<div class="xbar">${seg('hwmode', [['teach', '✏️ Teach my letters'], ['write', '📝 Write text']], mode)}</div><div id="hwbody" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px"></div>`;
+  el.querySelector('#hwmode').onclick = e => { if (e.target.dataset.v) { store('hwMode', e.target.dataset.v); handwriting(el); } };
+  (mode === 'teach' ? teach : write)(el.querySelector('#hwbody'), glyphs);
+}
+
+function teach(el, glyphs) {
+  let ch = load('hwChar', 'a'), strokes = [], cur = null, penSeen = false;
+  el.innerHTML = `<div class="hwsplit"><div class="hwchars card" id="hwchars"></div><div class="hwmain">
+    <div class="xbar" style="width:100%"><b id="hwwhat" class="grow"></b><button id="hwclr">Clear</button><button id="hwsave" class="primary">Save</button><button id="hwnext">Next ▶</button></div>
+    <canvas id="hwpad"></canvas><div class="muted" style="text-align:center">Write the letter so it sits on the thick line. Small letters reach the middle line, tall ones the top line, tails go below. Save it 3–5 times, a little different each time.</div>
+    <div class="hwvars" id="hwvars"></div></div></div>`;
+  const pad = el.querySelector('#hwpad'), X0 = -0.3, Y0 = -2.5, W = 4.5, H = 4; // pad shows x -0.3..4.2, y -2.5..1.5
+  const chars = () => {
+    el.querySelector('#hwchars').innerHTML = CHARS.map(c => { const n = glyphs[c]?.length || 0; return `<button data-c="${esc(c)}" class="${c === ch ? 'on' : ''} ${n >= 3 ? 'ok' : ''}">${esc(c)}${n ? `<i>${n}</i>` : ''}</button>`; }).join('');
+    el.querySelector('#hwwhat').textContent = `Write: ${ch}   (${glyphs[ch]?.length || 0} saved)`;
+    el.querySelector('#hwvars').innerHTML = (glyphs[ch] || []).map((_, i) => `<span><canvas width="144" height="128"></canvas><b data-del="${i}">×</b></span>`).join('');
+    el.querySelectorAll('#hwvars canvas').forEach((cv, i) => { // preview, same scale as the pad
+      const c = cv.getContext('2d'), gl = glyphs[ch][i], k = cv.width / W;
+      c.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k); c.strokeStyle = '#ccc'; c.lineWidth = 0.02; c.beginPath(); c.moveTo(X0, 0); c.lineTo(X0 + W, 0); c.stroke();
+      c.beginPath(); gl.s.forEach(s => strokePath(c, s)); c.strokeStyle = '#1a3380'; c.lineWidth = 0.09; c.lineCap = c.lineJoin = 'round'; c.stroke();
+    });
+  };
+  const draw = () => {
+    const r = pad.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    if (pad.width !== Math.round(r.width * dpr)) { pad.width = Math.round(r.width * dpr); pad.height = Math.round(r.height * dpr); }
+    const k = pad.width / W, c = pad.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pad.width, pad.height);
+    c.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k);
+    for (const [y, w, dash] of [[-2, 0.01, 1], [-1, 0.012, 1], [0, 0.03, 0], [1, 0.01, 1]]) {
+      c.beginPath(); c.setLineDash(dash ? [0.08, 0.08] : []); c.moveTo(X0, y); c.lineTo(X0 + W, y); c.strokeStyle = y ? '#9fb3d6' : '#5c7cb8'; c.lineWidth = w; c.stroke();
+    }
+    c.setLineDash([]); c.beginPath(); [...strokes, ...(cur ? [cur] : [])].forEach(s => strokePath(c, s));
+    c.strokeStyle = '#1a3380'; c.lineWidth = 0.09; c.lineCap = c.lineJoin = 'round'; c.stroke();
+  };
+  const pt = e => { const r = pad.getBoundingClientRect(); return [X0 + (e.clientX - r.left) / r.width * W, Y0 + (e.clientY - r.top) / r.height * H]; };
+  pad.onpointerdown = e => {
+    if (e.pointerType === 'pen') penSeen = true;
+    if (penSeen && e.pointerType === 'touch') return; // palm rejection once the Pencil was used
+    pad.setPointerCapture(e.pointerId); cur = pt(e); draw();
+  };
+  pad.onpointermove = e => {
+    if (!cur || (penSeen && e.pointerType === 'touch')) return;
+    for (const ev of e.getCoalescedEvents?.() || [e]) {
+      const [x, y] = pt(ev);
+      if (Math.hypot(x - cur[cur.length - 2], y - cur[cur.length - 1]) > 0.025) cur.push(x, y);
+    }
+    draw();
+  };
+  pad.onpointerup = pad.onpointercancel = () => { if (cur) { strokes.push(cur); cur = null; draw(); } };
+  el.querySelector('#hwclr').onclick = () => { strokes = []; draw(); };
+  el.querySelector('#hwsave').onclick = () => {
+    if (!strokes.length) return;
+    const xs = strokes.flatMap(s => s.filter((_, i) => !(i % 2))), min = Math.min(...xs), r2 = n => Math.round(n * 100) / 100;
+    (glyphs[ch] ||= []).push({ w: r2(Math.max(...xs) - min), s: strokes.map(s => s.map((n, i) => r2(i % 2 ? n : n - min))) });
+    store('hw', glyphs); strokes = []; draw(); chars();
+  };
+  el.querySelector('#hwnext').onclick = () => { ch = CHARS[(CHARS.indexOf(ch) + 1) % CHARS.length]; store('hwChar', ch); strokes = []; draw(); chars(); };
+  el.querySelector('#hwchars').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { ch = c; store('hwChar', ch); strokes = []; draw(); chars(); } };
+  el.querySelector('#hwvars').onclick = e => {
+    const i = e.target.dataset.del; if (i === undefined) return;
+    glyphs[ch].splice(i, 1); if (!glyphs[ch].length) delete glyphs[ch]; store('hw', glyphs); chars();
+  };
+  chars(); requestAnimationFrame(draw);
+}
+
+function write(el, glyphs) {
+  const o = { paper: 'lined', size: 1, connect: true, ink: 'blue', seed: 1, ...load('hwOpt', {}) };
+  el.innerHTML = `<div class="xbar">${seg('hwpaper', [['lined', 'Lined'], ['squared', 'Squared'], ['blank', 'Blank']], o.paper)}
+      ${seg('hwsize', [[0, 'Small'], [1, 'Medium'], [2, 'Large']], o.size)}${seg('hwink', [['blue', 'Blue'], ['black', 'Black']], o.ink)}
+      <label><input type="checkbox" id="hwcon" ${o.connect ? 'checked' : ''}> Connect letters</label><span class="grow"></span>
+      <button id="hwshuf">🔀 New variation</button><button id="hwpdf" class="primary">📄 Make PDF</button></div>
+    <textarea id="hwtext" placeholder="Type or paste your text here…"></textarea><div class="muted" id="hwmiss"></div><div id="hwprev"></div>`;
+  const ta = el.querySelector('#hwtext'); ta.value = load('hwText', '');
+  let t, res;
+  const render = () => {
+    store('hwOpt', o);
+    res = layout(ta.value, glyphs, o, o.seed);
+    el.querySelector('#hwmiss').textContent = res.missing.length ? `Not taught yet (left as gaps): ${res.missing.join(' ')}` : '';
+    const prev = el.querySelector('#hwprev'), w = Math.min(prev.clientWidth || 640, 640) * (devicePixelRatio || 1);
+    prev.replaceChildren(...res.pages.map(pg => { const cv = document.createElement('canvas'); cv.width = w; cv.height = Math.round(w * PAGE[1] / PAGE[0]); drawPage(cv, pg, o); return cv; }));
+  };
+  ta.oninput = () => { store('hwText', ta.value); clearTimeout(t); t = setTimeout(render, 400); };
+  for (const [id, key, num] of [['#hwpaper', 'paper'], ['#hwsize', 'size', 1], ['#hwink', 'ink']]) el.querySelector(id).onclick = e => {
+    const v = e.target.dataset.v; if (v === undefined) return;
+    o[key] = num ? +v : v; e.currentTarget.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); render();
+  };
+  el.querySelector('#hwcon').onchange = e => { o.connect = e.target.checked; render(); };
+  el.querySelector('#hwshuf').onclick = () => { o.seed = Math.floor(Math.random() * 1e9); render(); };
+  el.querySelector('#hwpdf').onclick = async () => {
+    if (!ta.value.trim()) return alert('Type some text first.');
+    const file = new File([await makePdf(res.pages, o)], 'Handschrift.pdf', { type: 'application/pdf' });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { } return; } // share sheet → GoodNotes
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+  };
+  if (!Object.keys(glyphs).length) el.querySelector('#hwmiss').textContent = 'First teach your letters (button at the top).';
+  requestAnimationFrame(render);
+}
+
+// ---------- Chat (only with internet; the API key stays on the server) ----------
+const API = 'https://handem.tech/chat-api/messages';
+const MODELS = [['opus', 'Opus 5.5'], ['haiku', 'Haiku 5.5']];
+const EFFORTS = [['low', 'Low effort'], ['medium', 'Medium effort'], ['high', 'High effort'], ['xhigh', 'Extra high effort'], ['max', 'Max effort']];
+const md = s => esc(s).replace(/```\w*\n?([\s\S]*?)```/g, '<pre>$1</pre>').replace(/`([^`\n]+)`/g, '<code>$1</code>')
+  .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/^#{1,6} (.*)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
+export const plain = s => s.replace(/```\w*\n?/g, '').replace(/\*\*|__|`/g, '').replace(/^#{1,6} /gm, '').replace(/^\s*[-*] /gm, '– ');
+const textOf = m => typeof m.content === 'string' ? m.content : m.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+async function shrink(file) { // big photos → max 1568 px JPEG (what the models use anyway)
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+const toHand = txt => { store('hwText', plain(txt)); store('hwMode', 'write'); show('Handwriting'); };
+
+export function chat(el) {
+  css();
+  const msgs = load('chat', []), s = { model: 'opus', effort: 'medium', hw: false, ...load('chatOpt', {}) };
+  let pics = [], ac = null;
+  el.innerHTML = `<div class="xbar"><select id="cmodel">${MODELS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
+      <select id="ceff">${EFFORTS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
+      <label><input type="checkbox" id="chw"> ✍ Answer in handwriting</label><span class="grow"></span>
+      <button id="cset">⚙ Settings</button><button id="cnew">New chat</button></div>
+    <div class="card chatset" id="csetp" hidden><label>Password (from the server, needed once)<br><input id="cpw" type="password" autocomplete="off" style="width:100%"></label>
+      <label>Always start with (instructions the AI gets before every chat)<br><textarea id="csys" style="width:100%" placeholder="e.g. Answer in German, short and simple."></textarea></label></div>
+    <div id="chatlog"></div><div class="muted" id="cpics"></div>
+    <div class="xbar"><label style="padding:10px 12px;border:1px solid var(--line);border-radius:10px">📎<input type="file" id="cfile" accept="image/*" multiple style="display:none"></label>
+      <textarea id="chatin" placeholder="Message…"></textarea><button id="csend" class="primary">Send</button></div>`;
+  const $ = q => el.querySelector(q), log = $('#chatlog');
+  $('#cmodel').value = s.model; $('#ceff').value = s.effort; $('#chw').checked = s.hw;
+  $('#cpw').value = load('chatPw', ''); $('#csys').value = load('chatSys', '');
+  $('#csetp').hidden = !!load('chatPw', '');
+  const saveOpt = () => { s.model = $('#cmodel').value; s.effort = $('#ceff').value; s.hw = $('#chw').checked; store('chatOpt', s); };
+  $('#cmodel').onchange = $('#ceff').onchange = $('#chw').onchange = saveOpt;
+  $('#cpw').onchange = () => store('chatPw', $('#cpw').value.trim());
+  $('#csys').oninput = () => store('chatSys', $('#csys').value);
+  $('#cset').onclick = () => { $('#csetp').hidden = !$('#csetp').hidden; };
+  $('#cnew').onclick = () => { if (ac) return; msgs.length = 0; persist(); paint(); };
+  // photos are only kept while the chat is open; saved chats keep a note instead (the iPad's storage is small)
+  const persist = () => store('chat', msgs.map(m => typeof m.content === 'string' ? m : { ...m, content: m.content.map(b => b.type === 'image' ? { type: 'text', text: '[photo]' } : b) }));
+  const paint = () => {
+    log.innerHTML = msgs.length ? msgs.map((m, i) => m.role === 'user'
+      ? `<div class="msg user">${esc(textOf(m))}${Array.isArray(m.content) && m.content.some(b => b.type === 'image') ? '<br>🖼' : ''}</div>`
+      : `<div class="msg assistant">${md(m.content)}${m.content && !(ac && i === msgs.length - 1) ? `<div class="tools"><button data-hand="${i}">✍ To handwriting</button></div>` : ''}</div>`).join('')
+      : `<div class="muted" style="margin:auto;text-align:center">${navigator.onLine ? 'Ask anything. Needs internet.' : 'Offline: the chat needs internet.'}</div>`;
+    log.scrollTop = log.scrollHeight;
+  };
+  log.onclick = e => { const i = e.target.dataset.hand; if (i !== undefined) toHand(msgs[i].content); };
+  $('#cfile').onchange = async e => {
+    for (const f of e.target.files) pics.push(await shrink(f));
+    e.target.value = ''; $('#cpics').textContent = pics.length ? `🖼 ${pics.length} photo(s) attached` : '';
+  };
+  const send = async () => {
+    if (ac) { ac.abort(); return; } // the button says Stop while waiting
+    const text = $('#chatin').value.trim(), pw = load('chatPw', '');
+    if (!text && !pics.length) return;
+    if (!pw) { $('#csetp').hidden = false; return alert('Enter the password under ⚙ Settings first.'); }
+    msgs.push({ role: 'user', content: pics.length ? [...pics.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })), { type: 'text', text: text || 'See photo.' }] : text });
+    const reply = { role: 'assistant', content: '' }, sent = pics; let err = '';
+    msgs.push(reply); $('#chatin').value = ''; pics = []; $('#cpics').textContent = '';
+    ac = new AbortController(); $('#csend').textContent = 'Stop'; paint();
+    log.lastElementChild.innerHTML = '<span class="muted">thinking…</span>';
+    try {
+      const sys = load('chatSys', '').trim();
+      const res = await fetch(API, { method: 'POST', signal: ac.signal, headers: { authorization: 'Bearer ' + pw, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: s.model, effort: s.effort, ...(sys ? { system: sys } : {}), messages: msgs.slice(0, -1) }) });
+      if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error?.message || j.error || 'HTTP ' + res.status); }
+      const rd = res.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += value; let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          const ev = JSON.parse(line.slice(5));
+          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') { reply.content += ev.delta.text; log.lastElementChild.innerHTML = md(reply.content); log.scrollTop = log.scrollHeight; }
+          if (ev.type === 'error') throw new Error(ev.error?.message || 'error');
+        }
+      }
+    } catch (e) { if (e.name !== 'AbortError') err = navigator.onLine ? e.message : 'No internet.'; }
+    ac = null; $('#csend').textContent = 'Send';
+    if (!reply.content) { msgs.splice(-2, 2); $('#chatin').value = text; pics = sent; } // nothing came back: put the question back to resend
+    $('#cpics').textContent = err ? '⚠️ ' + err : pics.length ? `🖼 ${pics.length} photo(s) attached` : '';
+    if (/password/i.test(err)) $('#csetp').hidden = false;
+    persist(); paint();
+    if (s.hw && reply.content && !err) toHand(reply.content);
+  };
+  $('#csend').onclick = send;
+  paint();
+}

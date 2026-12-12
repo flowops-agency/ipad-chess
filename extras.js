@@ -1,8 +1,8 @@
-// "More" tab: offline games (Connect Four, Checkers, Sudoku, 2048, Minesweeper), e-book reader (EPUB/PDF/TXT), notes, Orca link.
+// "More" tab: offline games (Connect Four, Checkers, Sudoku, 2048, Minesweeper), e-book reader (EPUB/PDF/TXT), notes, handwriting, chat, Orca/Telegram links.
 // Loaded on demand by index.html. Everything is saved on the iPad.
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem('chess.x.' + k)) ?? d; } catch { return d; } };
-const store = (k, v) => localStorage.setItem('chess.x.' + k, JSON.stringify(v));
-const esc = s => String(s).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
+export const load = (k, d) => { try { return JSON.parse(localStorage.getItem('chess.x.' + k)) ?? d; } catch { return d; } };
+export const store = (k, v) => localStorage.setItem('chess.x.' + k, JSON.stringify(v));
+export const esc = s => String(s).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const later = fn => setTimeout(fn, 30); // let the screen update before heavy thinking
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -50,13 +50,15 @@ export function open(el) {
   if (root) return;
   root = el;
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
-  root.insertAdjacentHTML('beforeend', `<div class="seg" id="xNav">${[...APPS.keys()].map(n => `<button data-a="${n}">${n}</button>`).join('')}<button id="xOrca">Orca ↗</button></div><div id="xView"></div>`);
+  root.insertAdjacentHTML('beforeend', `<div class="seg" id="xNav">${[...APPS.keys()].map(n => `<button data-a="${n}">${n}</button>`).join('')}<button data-url="https://handem.tech/orca/">Orca ↗</button><button data-url="https://web.telegram.org/">Telegram ↗</button></div><div id="xView"></div>`);
   view = root.querySelector('#xView');
-  root.querySelector('#xNav').onclick = e => e.target.dataset.a && show(e.target.dataset.a);
-  root.querySelector('#xOrca').onclick = () => window.open('https://handem.tech/orca/', '_blank'); // online only; Orca keeps its pairing in that tab's own storage
+  root.querySelector('#xNav').onclick = e => { // data-url: online-only sites, opened in their own tab so their logins stay
+    const { a, url } = e.target.dataset;
+    if (url) window.open(url, '_blank'); else if (a) show(a);
+  };
   show(load('app', 'Connect Four'));
 }
-function show(name) {
+export function show(name) {
   onLeave?.(); onLeave = null;
   current = name; store('app', name);
   root.querySelectorAll('#xNav button').forEach(b => b.classList.toggle('on', b.dataset.a === name));
@@ -605,4 +607,5 @@ function notes(el) {
 }
 
 // a Map keeps this order (a plain object would sort the name "2048" first)
-const APPS = new Map([['Connect Four', connectFour], ['Checkers', checkers], ['Sudoku', sudoku], ['2048', game2048], ['Minesweeper', minesweeper], ['Reader', reader], ['Notes', notes]]);
+const APPS = new Map([['Connect Four', connectFour], ['Checkers', checkers], ['Sudoku', sudoku], ['2048', game2048], ['Minesweeper', minesweeper], ['Reader', reader], ['Notes', notes],
+  ...['Handwriting', 'Chat'].map(n => [n, el => import('./write.js').then(m => current === n && m[n === 'Chat' ? 'chat' : 'handwriting'](el))])]);
