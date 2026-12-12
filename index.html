@@ -61,6 +61,7 @@ nav button.on { color:var(--text); background:var(--panel); }
 .panel > * { flex-shrink:0; }
 .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
 .row button { flex:1; }
+.row.small button { font-size:14px; padding:7px 8px; }
 .status { font-weight:600; min-height:22px; }
 .opening { font-size:13px; color:var(--muted); min-height:16px; margin-top:-6px; }
 .clock { display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px 12px; font-variant-numeric:tabular-nums; }
@@ -94,7 +95,7 @@ dialog { background:var(--panel); color:var(--text); border:none; border-radius:
 dialog::backdrop { background:#0006; }
 .seg { display:flex; gap:6px; margin:6px 0 12px; flex-wrap:wrap; }
 .seg button { flex:1 1 auto; }
-.seg button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+button.on, .seg button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
 #pzType button { padding:7px 8px; font-size:14px; flex:1 1 28%; }
 .big { font-size:20px; font-weight:700; }
 .ok { color:var(--accent); } .bad { color:#e53935; }
@@ -120,8 +121,13 @@ dialog::backdrop { background:#0006; }
       <button id="btnUndo">Undo</button>
       <button id="btnHint">Hint</button>
       <button id="btnFlip">Flip</button>
+      <button id="btnDraw" title="Draw arrows and circles">✏️</button>
+    </div>
+    <div class="row small">
       <button id="btnReview">Review</button>
       <button id="btnAnalyze">Analyze</button>
+      <button id="btnOfferDraw">Offer draw</button>
+      <button id="btnResign">Resign</button>
     </div>
     <div class="card lines" id="lines" style="display:none"></div>
     <div class="card" id="reviewCard" style="display:none"><div id="reviewSum" class="muted"></div><svg id="graph" preserveAspectRatio="none"></svg></div>
@@ -139,7 +145,7 @@ dialog::backdrop { background:#0006; }
     <div class="seg" id="pzType"></div>
     <div class="card"><div class="big" id="pzMsg"></div><div class="muted" id="pzInfo"></div></div>
     <div class="row">
-      <button id="pzHint">Hint</button><button id="pzSolution">Solution</button><button class="primary" id="pzNext">Next</button>
+      <button id="pzHint">Hint</button><button id="pzSolution">Solution</button><button id="pzDraw" style="flex:0 0 auto">✏️</button><button class="primary" id="pzNext">Next</button>
     </div>
     <div class="card muted" id="pzStats"></div>
   </div>
@@ -147,7 +153,7 @@ dialog::backdrop { background:#0006; }
 
 <section id="games" class="screen">
   <div class="card">
-    <div class="row"><button class="primary" id="btnSave">Save current game</button><button id="btnPgn">Copy PGN</button></div>
+    <div class="row"><button class="primary" id="btnSave">Save current game</button><button id="btnPgn">Copy PGN</button><button id="btnImport">Import PGN</button></div>
     <textarea id="pgnOut" style="display:none;width:100%;height:120px;margin-top:10px;-webkit-user-select:text;user-select:text"></textarea>
   </div>
   <div class="card glist" id="glist"></div>
@@ -178,7 +184,19 @@ dialog::backdrop { background:#0006; }
     <div class="muted">You play</div>
     <div class="seg" id="ngColor"><button data-v="w" class="on">White</button><button data-v="b">Black</button><button data-v="r">Random</button></div>
   </div>
-  <div class="muted">Start position (optional FEN, empty = normal start)</div>
+  <div class="muted">Start position</div>
+  <select id="ngPreset" style="width:100%;margin:6px 0">
+    <option value="">Normal start</option>
+    <option value="8/8/8/4k3/8/8/1Q6/K7 w - - 0 1">Endgame: Queen vs King (checkmate it)</option>
+    <option value="8/8/8/4k3/8/8/8/R3K3 w - - 0 1">Endgame: Rook vs King (checkmate it)</option>
+    <option value="8/8/8/4k3/8/8/8/2B1KB2 w - - 0 1">Endgame: Two Bishops vs King</option>
+    <option value="8/8/8/4k3/8/8/8/1N2KB2 w - - 0 1">Endgame: Bishop + Knight vs King (hard)</option>
+    <option value="4k3/8/4K3/4P3/8/8/8/8 w - - 0 1">Endgame: King + Pawn (win it)</option>
+    <option value="4k3/8/8/8/8/8/4P3/4K3 b - - 0 1">Endgame: King vs King + Pawn (hold the draw)</option>
+    <option value="1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1">Endgame: Lucena position (rook endgame win)</option>
+    <option value="3k4/8/8/8/8/8/3PPP2/3QK3 w - - 0 1">Endgame: Queen + Pawns vs King</option>
+  </select>
+  <div class="muted">or paste a FEN (position code):</div>
   <input type="text" id="ngFen" placeholder="e.g. 8/8/8/4k3/8/8/4P3/4K3 w - - 0 1" style="margin:6px 0 12px">
   <div class="muted" id="ngClockRow">Clock: <span id="ngClock"></span> (change in Settings)</div>
   <div class="bad" id="ngErr"></div>
@@ -282,7 +300,7 @@ const fmtEval = cp => Math.abs(cp) > 9000 ? `${cp > 0 ? '' : '-'}M${10000 - Math
 // ---------- board view (tap-tap and drag & drop) ----------
 class Board {
   constructor(wrap, { canPick, onMove }) {
-    Object.assign(this, { wrap, canPick, onMove, orient: 'w', sel: null, marks: {}, prevFen: null, dragged: false });
+    Object.assign(this, { wrap, canPick, onMove, orient: 'w', sel: null, marks: {}, prevFen: null, dragged: false, shapes: [], drawMode: false });
     this.el = document.createElement('div'); this.el.className = 'board'; wrap.prepend(this.el);
     this.el.addEventListener('pointerdown', e => this.down(e));
   }
@@ -291,6 +309,7 @@ class Board {
     Object.assign(this, { chess, orient, marks: { last, arrows, hint } });
     if (this.sel && !this.canPick(this.sel)) this.sel = null;
     const fen = chess.fen(), slide = anim && S.anim && last && !this.dragged && this.prevFen && fen !== this.prevFen;
+    if (fen !== this.prevFen) this.shapes = []; // your arrows/circles belong to one position
     this.prevFen = fen; this.dragged = false;
     this.render();
     if (slide) this.slide(last[0], last[1]);
@@ -323,6 +342,23 @@ class Board {
     this.el.innerHTML = html;
     this.wrap.querySelectorAll('.arrow').forEach(a => a.remove());
     marks.arrows.forEach(([u, color]) => u && this.drawArrow(u, color));
+    this.shapes.forEach(s => s.length === 4 ? this.drawArrow(s, '#f57c00') : this.drawCircle(s));
+  }
+  drawCircle(sq) {
+    const [x, y] = this.center(sq);
+    this.wrap.insertAdjacentHTML('beforeend', `<svg class="arrow" viewBox="0 0 8 8"><circle cx="${x}" cy="${y}" r=".44" fill="none" stroke="#f57c00" stroke-width=".08" stroke-opacity=".9"/></svg>`);
+  }
+  // draw mode: drag = arrow, tap = circle; doing the same again removes it
+  drawDown(from) {
+    const up = ev => {
+      removeEventListener('pointerup', up);
+      const to = this.sqAt(ev.clientX, ev.clientY);
+      if (!to) return;
+      const s = to === from ? from : from + to, i = this.shapes.indexOf(s);
+      i >= 0 ? this.shapes.splice(i, 1) : this.shapes.push(s);
+      this.render();
+    };
+    addEventListener('pointerup', up);
   }
   center(sq) {
     const f = sq.charCodeAt(0) - 97, r = +sq[1];
@@ -355,6 +391,7 @@ class Board {
   async down(e) {
     const sq = this.sqAt(e.clientX, e.clientY);
     if (!sq) return;
+    if (this.drawMode) return this.drawDown(sq);
     if (this.sel && this.sel !== sq && await this.tryMove(this.sel, sq, false)) return;
     if (!this.canPick(sq)) { this.sel = null; this.render(); return; }
     const reselect = this.sel === sq;
@@ -633,6 +670,8 @@ function renderPlay() {
   $('btnHint').disabled = !!G.result || thinking || view !== null || G.mode === 'analysis';
   $('btnReview').disabled = !all.length || reviewing || !!rv;
   $('btnAnalyze').disabled = G.mode === 'analysis';
+  $('btnResign').disabled = !!G.result || G.mode === 'analysis' || reviewing;
+  $('btnOfferDraw').disabled = !!G.result || G.mode === 'analysis' || reviewing || thinking;
 }
 function boardAtViewAt(n) { const c = fromStart(); game.history().slice(0, n).forEach(s => c.move(s)); return c.fen(); }
 function setView(v) {
@@ -657,6 +696,28 @@ $('btnAnalyze').onclick = () => { // continue this game as a free analysis board
   afterChange();
 };
 $('btnFlip').onclick = () => { G.orient = other(G.orient); save(); renderPlay(); };
+for (const [btn, board] of [['btnDraw', () => playBoard], ['pzDraw', () => pzBoard]]) $(btn).onclick = () => {
+  const b = board(); b.drawMode = !b.drawMode; b.sel = null; $(btn).classList.toggle('on', b.drawMode); b.render();
+};
+$('btnResign').onclick = () => {
+  const loser = G.mode === 'bot' ? other(G.bot) : game.turn();
+  if (!confirm(G.mode === 'bot' ? 'Resign this game?' : `${colorName(loser)} resigns?`)) return;
+  botToken++; thinking = false;
+  finish({ score: loser === 'w' ? '0-1' : '1-0', text: `${colorName(loser)} resigned` }); save(); renderPlay();
+};
+$('btnOfferDraw').onclick = async () => {
+  if (G.mode === 'friend') {
+    if (confirm('Do both players agree to a draw?')) { finish({ score: '1/2-1/2', text: 'Draw agreed' }); save(); renderPlay(); }
+    return;
+  }
+  // the computer accepts if it is worse, or if the position is level after move 20
+  const fen = game.fen(); $('status').textContent = 'Computer is considering your offer…';
+  const r = await engine.search(fen, { movetime: 600 });
+  if (game.fen() !== fen || G.result) return;
+  const botCp = whiteCp(r.lines[0], game.turn()) * (G.bot === 'w' ? 1 : -1);
+  if (botCp < -50 || (Math.abs(botCp) <= 30 && game.history().length >= 40)) { finish({ score: '1/2-1/2', text: 'Draw agreed' }); save(); renderPlay(); }
+  else { $('status').textContent = 'The computer declines the draw.'; setTimeout(renderPlay, 2000); }
+};
 
 // clock tick (runs only while the Play tab is visible)
 let lastTick = performance.now(), lowBeeped = false;
@@ -692,6 +753,10 @@ $('btnNew').onclick = () => {
   $('ngLevel').value = S.level; $('ngLevelTxt').textContent = botName(S.level);
   $('ngClock').textContent = clockLabel(clockSetting()); $('ngErr').textContent = '';
   dlg.showModal();
+};
+$('ngPreset').onchange = e => { // practice positions: you play the side to move
+  $('ngFen').value = e.target.value;
+  if (e.target.value) { S.color = new Chess(e.target.value).turn(); if (S.mode === 'analysis') S.mode = 'bot'; seg('ngMode', 'mode'); seg('ngColor', 'color'); paintDlg(); }
 };
 $('ngLevel').oninput = e => { $('ngLevelTxt').textContent = botName(+e.target.value); };
 $('ngCancel').onclick = () => dlg.close();
@@ -732,7 +797,21 @@ $('btnSave').onclick = () => {
   list.unshift({ name, date: new Date().toLocaleString(), moves: Math.ceil(game.history().length / 2), result: G.result, state: structuredClone(G) });
   store('saved', list); renderGames();
 };
+let importing = false;
+$('btnImport').onclick = () => {
+  const ta = $('pgnOut');
+  if (!importing) {
+    importing = true; ta.value = ''; ta.placeholder = 'Paste a PGN here, then tap "Open in analysis"';
+    ta.style.display = ''; $('btnImport').textContent = 'Open in analysis'; ta.focus(); return;
+  }
+  const c = new Chess();
+  try { c.loadPgn(ta.value.trim()); } catch { alert('Could not read that PGN.'); return; }
+  importing = false; $('btnImport').textContent = 'Import PGN'; ta.style.display = 'none';
+  restore({ mode: 'analysis', bot: null, level: S.level, orient: 'w', clock: null, times: null, result: null, pgn: c.pgn(), startFen: c.getHeaders().FEN || null, review: null });
+  show('play');
+};
 $('btnPgn').onclick = async () => {
+  importing = false; $('btnImport').textContent = 'Import PGN';
   const pgn = game.pgn(), ta = $('pgnOut');
   ta.value = pgn; ta.style.display = '';
   try { await navigator.clipboard.writeText(pgn); $('btnPgn').textContent = 'Copied ✓'; } catch { ta.select(); }
@@ -741,11 +820,12 @@ $('btnPgn').onclick = async () => {
 
 // ---------- puzzles ----------
 const CATS = { mateIn1: 'Mate in 1', mateIn2: 'Mate in 2', mateIn3: 'Mate in 3', fork: 'Fork', pin: 'Pin', skewer: 'Skewer',
-  discoveredAttack: 'Discovered attack', hangingPiece: 'Hanging piece', sacrifice: 'Sacrifice', endgame: 'Endgame', mixed: 'Mixed' };
+  discoveredAttack: 'Discovered attack', hangingPiece: 'Hanging piece', sacrifice: 'Sacrifice', endgame: 'Endgame', mixed: 'Mixed',
+  missed: 'My mistakes', rush: 'Puzzle Rush ⏱' };
 const mateN = cat => +(cat.match(/^mateIn(\d)$/)?.[1] || 0);
 const GEN_RATING = { 1: 900, 2: 1300, 3: 1700 }; // rough rating for engine-made puzzles
 let PUZ = null, pz = null, pzCat = 'mateIn1', pzToken = 0;
-const P = Object.assign({ rating: 1000, games: 0, done: {}, solved: 0, failed: 0, streak: 0, best: 0 }, load('pz', {}));
+const P = Object.assign({ rating: 1000, games: 0, done: {}, solved: 0, failed: 0, streak: 0, best: 0, missed: [], rushBest: 0 }, load('pz', {}));
 delete P.idx; // old progress format
 $('pzType').innerHTML = Object.entries(CATS).map(([k, v]) => `<button data-c="${k}" class="${k === pzCat ? 'on' : ''}">${v}</button>`).join('');
 const pzBoard = new Board($('pzBoard'), {
@@ -753,28 +833,50 @@ const pzBoard = new Board($('pzBoard'), {
   onMove: m => pzUserMove(m),
 });
 
+const puzzleAt = (cat, i) => ({ cat, i, fen: PUZ[cat][i][0], moves: PUZ[cat][i][1].split(' '), rating: PUZ[cat][i][2], label: `Lichess puzzle · rating ${PUZ[cat][i][2]}` });
 // unsolved puzzle with rating closest to yours (random among the 10 nearest)
-function pickPuzzle(cat) {
+function pickPuzzle(cat, rating = P.rating) {
   const list = PUZ[cat], done = new Set(P.done[cat] || []);
   if (done.size >= list.length) return null;
   let lo = 0, hi = list.length;
-  while (lo < hi) { const m = (lo + hi) >> 1; list[m][2] < P.rating ? lo = m + 1 : hi = m; }
+  while (lo < hi) { const m = (lo + hi) >> 1; list[m][2] < rating ? lo = m + 1 : hi = m; }
   const near = [];
   for (let a = lo - 1, b = lo; near.length < 10 && (a >= 0 || b < list.length);) {
-    const da = a >= 0 ? P.rating - list[a][2] : Infinity, db = b < list.length ? list[b][2] - P.rating : Infinity;
+    const da = a >= 0 ? rating - list[a][2] : Infinity, db = b < list.length ? list[b][2] - rating : Infinity;
     const i = da <= db ? a-- : b++;
     if (!done.has(i)) near.push(i);
   }
-  const i = near[Math.floor(Math.random() * near.length)];
-  return { cat, i, fen: list[i][0], moves: list[i][1].split(' '), rating: list[i][2], label: `Lichess puzzle · rating ${list[i][2]}` };
+  return puzzleAt(cat, near[Math.floor(Math.random() * near.length)]);
+}
+// Puzzle Rush: 3 minutes, puzzles get harder, 3 mistakes and it's over
+let rush = null, rushTimer;
+function startRush() {
+  rush = { end: Date.now() + 180000, score: 0, strikes: 0, rating: 600 };
+  clearInterval(rushTimer);
+  rushTimer = setInterval(() => rush && (Date.now() >= rush.end ? endRush() : rushInfo()), 250);
+}
+function rushInfo() {
+  const t = Math.max(0, Math.ceil((rush.end - Date.now()) / 1000));
+  $('pzInfo').textContent = `⏱ ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} · Score ${rush.score} · Mistakes ${'✗'.repeat(rush.strikes) || '–'}`;
+}
+function endRush() {
+  clearInterval(rushTimer); pzToken++;
+  const s = rush.score; rush = null;
+  P.rushBest = Math.max(P.rushBest, s); store('pz', P);
+  if (pz) pz.state = 'done';
+  renderPz();
+  $('pzMsg').textContent = `Puzzle Rush over — ${s} solved`; $('pzInfo').textContent = `Your best: ${P.rushBest}. Tap Next to play again.`;
 }
 async function nextPuzzle() {
   pz = null;
   const my = ++pzToken;
   PUZ ??= await (await fetch('puzzles.json')).json();
   if (my !== pzToken) return;
-  const cat = pzCat === 'mixed' ? Object.keys(PUZ)[Math.floor(Math.random() * Object.keys(PUZ).length)] : pzCat;
-  let p = pickPuzzle(cat);
+  if (pzCat === 'rush' && !rush) startRush();
+  if (pzCat === 'missed' && !P.missed.length) { $('pzMsg').textContent = 'No mistakes to review 🎉'; $('pzInfo').textContent = 'Puzzles you get wrong show up here for another try.'; renderPzStats(); return; }
+  const cat = pzCat === 'mixed' || pzCat === 'rush' ? Object.keys(PUZ)[Math.floor(Math.random() * Object.keys(PUZ).length)] : pzCat === 'missed' ? P.missed[0][0] : pzCat;
+  let p = pzCat === 'missed' ? { ...puzzleAt(...P.missed[0]), missed: true } : pickPuzzle(cat, rush ? rush.rating : P.rating);
+  if (rush) p.rush = true;
   if (!p && mateN(cat)) {
     const gen = load('gen' + mateN(cat), []);
     if (!gen.length) { $('pzMsg').textContent = 'Creating a new puzzle…'; $('pzInfo').textContent = `All Lichess ${CATS[cat]} puzzles done — Stockfish is generating fresh ones on this iPad.`; runGenerator(); return; }
@@ -785,6 +887,7 @@ async function nextPuzzle() {
   const chess = new Chess(p.fen);
   pz = { ...p, chess, step: 0, player: other(chess.turn()), state: 'intro', failed: false, last: null, hint: null };
   $('pzMsg').textContent = ''; $('pzInfo').textContent = p.label;
+  if (rush) rushInfo();
   renderPz();
   await sleep(600);
   if (my === pzToken) pzAuto();
@@ -798,8 +901,10 @@ function pzAuto() { // play the opponent's move from the solution line
   renderPz();
 }
 function pzFail() {
-  if (pz.failed) return;
+  if (pz.failed || pz.rush) return;
   pz.failed = true; P.failed++; P.streak = 0; rate(false);
+  if (pz.i !== undefined && !pz.missed && !P.missed.some(([c, i]) => c === pz.cat && i === pz.i)) P.missed.push([pz.cat, pz.i]);
+  store('pz', P);
 }
 function rate(won) { // Elo update against the puzzle's rating
   const exp = 1 / (1 + 10 ** ((pz.rating - P.rating) / 400)), k = P.games < 20 ? 40 : 20;
@@ -815,6 +920,11 @@ async function pzUserMove(m) {
     if (pz.chess.isCheckmate() || pz.step >= pz.moves.length) return pzDone();
     $('pzMsg').innerHTML = '<span class="ok">Good move! Keep going…</span>';
     const cur = pz; pz.state = 'wait'; renderPz(); await sleep(500); if (pz === cur) pzAuto();
+  } else if (pz.rush) {
+    sound.bad(); rush.strikes++; pz.state = 'done';
+    $('pzMsg').innerHTML = '<span class="bad">✗ Wrong</span>'; renderPz(); rushInfo();
+    const cur = pz; await sleep(700);
+    if (rush && pz === cur) rush.strikes >= 3 ? endRush() : nextPuzzle();
   } else {
     sound.bad(); pzFail();
     $('pzMsg').innerHTML = '<span class="bad">Not the move — try again</span>';
@@ -825,13 +935,21 @@ async function pzUserMove(m) {
 }
 function pzDone() {
   pz.state = 'done';
+  if (pz.rush) {
+    rush.score++; rush.rating += 50; sound.good();
+    $('pzMsg').innerHTML = '<span class="ok">✓</span>'; renderPz(); rushInfo();
+    const cur = pz; setTimeout(() => rush && pz === cur && nextPuzzle(), 400);
+    return;
+  }
   if (!pz.failed) { P.solved++; P.streak++; P.best = Math.max(P.best, P.streak); rate(true); sound.good(); }
   pzAdvance();
   $('pzMsg').innerHTML = pz.failed ? 'Solved (with a mistake)' : '<span class="ok">Solved! ✓</span>';
   renderPz();
 }
 function pzAdvance() { // mark this puzzle as done
-  if (pz.i !== undefined) (P.done[pz.cat] ??= []).push(pz.i);
+  if (pz.rush) return;
+  if (pz.missed) { const e = P.missed.shift(); if (pz.failed || pz.state !== 'done') P.missed.push(e); } // solved cleanly = removed
+  else if (pz.i !== undefined) (P.done[pz.cat] ??= []).push(pz.i);
   else { const k = 'gen' + mateN(pz.cat), gen = load(k, []); gen.shift(); store(k, gen); }
   store('pz', P);
 }
@@ -850,23 +968,28 @@ async function pzShowSolution() {
 function renderPzStats() {
   const tot = P.solved + P.failed, done = c => (P.done[c] || []).length;
   $('pzStats').innerHTML = `Rating: <b>${Math.round(P.rating)}</b> · Solved first try: <b>${P.solved}</b> of ${tot} · Streak: <b>${P.streak}</b> · Best: <b>${P.best}</b><br>` +
-    (pzCat === 'mixed' ? '' : `${CATS[pzCat]}: ${done(pzCat)} of ${PUZ?.[pzCat]?.length ?? '…'} done`);
+    (PUZ?.[pzCat] ? `${CATS[pzCat]}: ${done(pzCat)} of ${PUZ[pzCat].length} done · ` : '') + `Mistakes to retry: ${P.missed.length} · Rush best: ${P.rushBest}`;
 }
 function renderPz() {
   renderPzStats();
   if (!pz) return;
   pzBoard.set(pz.chess, { orient: pz.player, last: pz.last, hint: pz.hint, anim: true });
-  $('pzHint').disabled = $('pzSolution').disabled = pz.state !== 'play';
+  $('pzHint').disabled = $('pzSolution').disabled = pz.state !== 'play' || !!pz.rush;
   $('pzNext').textContent = pz.state === 'done' ? 'Next' : 'Skip';
 }
 $('pzType').onclick = e => {
   const c = e.target.dataset.c; if (!c) return;
+  if (rush) { clearInterval(rushTimer); rush = null; }
   pzCat = c; $('pzType').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.c === c));
   nextPuzzle();
 };
 $('pzHint').onclick = () => { if (pz?.state === 'play') { pzFail(); pz.hint = pz.moves[pz.step].slice(0, 2); renderPz(); } };
 $('pzSolution').onclick = pzShowSolution;
-$('pzNext').onclick = () => { if (pz && pz.state !== 'done') { P.streak = 0; pzAdvance(); } nextPuzzle(); };
+$('pzNext').onclick = () => {
+  if (pz?.rush && rush && pz.state !== 'done') { rush.strikes++; if (rush.strikes >= 3) return endRush(); } // skipping in Rush costs a life
+  else if (pz && pz.state !== 'done') { P.streak = 0; pzAdvance(); }
+  nextPuzzle();
+};
 
 // Endless mode: Stockfish plays itself and keeps positions where, at every step, exactly one move forces the fastest mate.
 // Runs only while the Puzzles tab is open and the Lichess puzzles of that mate category are used up.
@@ -927,6 +1050,14 @@ function show(tab) {
   if (tab === 'play') renderPlay();
 }
 document.querySelector('nav').onclick = e => e.target.dataset.tab && show(e.target.dataset.tab);
+
+// keep the screen on while the app is open
+let wake = null;
+const keepAwake = async () => {
+  if (wake || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+  try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch {}
+};
+document.addEventListener('pointerdown', keepAwake); document.addEventListener('visibilitychange', keepAwake);
 
 // ---------- start ----------
 const cur = load('current', null);
