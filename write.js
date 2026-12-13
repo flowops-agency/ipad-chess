@@ -271,9 +271,12 @@ export function chat(el) {
   el.innerHTML = `<div class="xbar"><select id="cmodel">${MODELS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
       <select id="ceff">${EFFORTS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
       <label><input type="checkbox" id="chw"> ✍ Answer in handwriting</label><span class="grow"></span>
-      <button id="cset">⚙ Settings</button><button id="cnew">New chat</button></div>
-    <div class="card chatset" id="csetp" hidden><label>Password (from the server, needed once)<br><input id="cpw" type="password" autocomplete="off" style="width:100%"></label>
-      <label>Always start with (instructions the AI gets before every chat)<br><textarea id="csys" style="width:100%" placeholder="e.g. Answer in German, short and simple."></textarea></label></div>
+      <button id="cset">📝 My instructions</button><button id="cnew">New chat</button></div>
+    <div class="card chatset" id="csetp" hidden>
+      <label><b>My instructions</b> <span class="muted">– the AI reads this before every chat, so you don't have to repeat it. Optional.</span><br>
+        <textarea id="csys" style="width:100%" placeholder="e.g. Always answer in German. Keep it short and simple. I'm in 9th grade."></textarea></label>
+      <label><b>Password</b> <span class="muted" id="cpwst"></span><br><input id="cpw" type="password" autocomplete="off" style="width:100%"></label>
+      <div><button id="cdone" class="primary">Done</button></div></div>
     <div id="chatlog"></div><div class="muted" id="cpics"></div>
     <div class="xbar"><label style="padding:10px 12px;border:1px solid var(--line);border-radius:10px">📎<input type="file" id="cfile" accept="image/*" multiple style="display:none"></label>
       <textarea id="chatin" placeholder="Message…"></textarea><button id="csend" class="primary">Send</button></div>`;
@@ -283,7 +286,10 @@ export function chat(el) {
   $('#csetp').hidden = !!load('chatPw', '');
   const saveOpt = () => { s.model = $('#cmodel').value; s.effort = $('#ceff').value; s.hw = $('#chw').checked; store('chatOpt', s); };
   $('#cmodel').onchange = $('#ceff').onchange = $('#chw').onchange = saveOpt;
-  $('#cpw').onchange = () => store('chatPw', $('#cpw').value.trim());
+  const pwStatus = () => { $('#cpwst').textContent = load('chatPw', '') ? '– saved ✓ (only needed once)' : '– needed once so only you can use the chat'; };
+  $('#cpw').onchange = () => { store('chatPw', $('#cpw').value.trim()); pwStatus(); };
+  $('#cdone').onclick = () => { $('#csetp').hidden = true; };
+  pwStatus();
   $('#csys').oninput = () => store('chatSys', $('#csys').value);
   $('#cset').onclick = () => { $('#csetp').hidden = !$('#csetp').hidden; };
   $('#cnew').onclick = () => { if (ac) return; msgs.length = 0; persist(); paint(); };
@@ -305,7 +311,7 @@ export function chat(el) {
     if (ac) { ac.abort(); return; } // the button says Stop while waiting
     const text = $('#chatin').value.trim(), pw = load('chatPw', '');
     if (!text && !pics.length) return;
-    if (!pw) { $('#csetp').hidden = false; return alert('Enter the password under ⚙ Settings first.'); }
+    if (!pw) { $('#csetp').hidden = false; return alert('Enter the password first (in the box that just opened).'); }
     msgs.push({ role: 'user', content: pics.length ? [...pics.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })), { type: 'text', text: text || 'See photo.' }] : text });
     const reply = { role: 'assistant', content: '' }, sent = pics; let err = '';
     msgs.push(reply); $('#chatin').value = ''; pics = []; $('#cpics').textContent = '';
