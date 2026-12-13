@@ -23,7 +23,7 @@ const CSS = `
 .msg pre { white-space:pre-wrap; background:#0001; padding:8px; border-radius:8px; } .msg code { background:#0001; padding:0 3px; border-radius:4px; }
 .msg .tools { margin-top:6px; } .msg .tools button { padding:4px 10px; font-size:13px; }
 #chatin { flex:1; min-height:44px; max-height:20cqh; resize:none; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
-.chatset { display:grid; gap:6px; } .chatset textarea, .chatset input { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+.chatset { display:grid; gap:6px; } .chatset[hidden] { display:none; } .chatset textarea, .chatset input { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
 .chatset textarea { height:90px; resize:vertical; }
 `;
 let cssDone;
@@ -283,7 +283,6 @@ export function chat(el) {
   const $ = q => el.querySelector(q), log = $('#chatlog');
   $('#cmodel').value = s.model; $('#ceff').value = s.effort; $('#chw').checked = s.hw;
   $('#cpw').value = load('chatPw', ''); $('#csys').value = load('chatSys', '');
-  $('#csetp').hidden = !!load('chatPw', '');
   const saveOpt = () => { s.model = $('#cmodel').value; s.effort = $('#ceff').value; s.hw = $('#chw').checked; store('chatOpt', s); };
   $('#cmodel').onchange = $('#ceff').onchange = $('#chw').onchange = saveOpt;
   const pwStatus = () => { $('#cpwst').textContent = load('chatPw', '') ? '– saved ✓ (only needed once)' : '– needed once so only you can use the chat'; };
@@ -309,9 +308,12 @@ export function chat(el) {
   };
   const send = async () => {
     if (ac) { ac.abort(); return; } // the button says Stop while waiting
-    const text = $('#chatin').value.trim(), pw = load('chatPw', '');
+    const text = $('#chatin').value.trim(); let pw = load('chatPw', '');
     if (!text && !pics.length) return;
-    if (!pw) { $('#csetp').hidden = false; return alert('Enter the password first (in the box that just opened).'); }
+    if (!pw) { // asked only when needed, never shown on the chat page itself
+      pw = (prompt('Chat password (only needed once):') || '').trim(); if (!pw) return;
+      store('chatPw', pw); $('#cpw').value = pw; pwStatus();
+    }
     msgs.push({ role: 'user', content: pics.length ? [...pics.map(d => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })), { type: 'text', text: text || 'See photo.' }] : text });
     const reply = { role: 'assistant', content: '' }, sent = pics; let err = '';
     msgs.push(reply); $('#chatin').value = ''; pics = []; $('#cpics').textContent = '';
@@ -338,8 +340,7 @@ export function chat(el) {
     ac = null; $('#csend').textContent = 'Send';
     if (!reply.content) { msgs.splice(-2, 2); $('#chatin').value = text; pics = sent; } // nothing came back: put the question back to resend
     $('#cpics').textContent = err ? '⚠️ ' + err : pics.length ? `🖼 ${pics.length} photo(s) attached` : '';
-    if (/password/i.test(err)) $('#csetp').hidden = false;
-    else if (reply.content) $('#csetp').hidden = true; // it worked: get the box out of the way
+    if (/wrong password/i.test(err)) { store('chatPw', ''); $('#cpw').value = ''; pwStatus(); } // next Send asks again
     persist(); paint();
     if (s.hw && reply.content && !err) toHand(reply.content);
   };

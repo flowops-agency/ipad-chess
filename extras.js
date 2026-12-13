@@ -43,7 +43,8 @@ const CSS = `
 .rd { flex:1; min-height:0; overflow:hidden; background:var(--panel); border-radius:10px; padding:20px 28px; line-height:1.6; touch-action:none; -webkit-user-select:none; user-select:none; }
 .rd.pdfm { padding:8px; } #rdc { height:100%; }
 #rdc.txt { overflow:hidden; column-gap:48px; column-fill:auto; } #rdc.txt img, #rdc.txt svg { max-width:100%; max-height:var(--h); height:auto; object-fit:contain; break-inside:avoid; }
-#rdc.pdf { display:flex; align-items:center; justify-content:center; gap:16px; } #rdc.pdf canvas { background:#fff; box-shadow:0 1px 4px #0003; }
+#rdc.txt { text-align:justify; -webkit-hyphens:auto; hyphens:auto; }
+#rdc.pdf { display:flex; overflow:hidden; } .pdfin { display:flex; gap:16px; margin:auto; align-items:center; } .pdfin canvas { flex:none; background:#fff; box-shadow:0 1px 4px #0003; }
 .rd a { color:inherit; }
 #xView.rdfs { position:fixed; inset:0; z-index:100; background:var(--bg); padding:max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 #xView.rdfs .rd { border-radius:0; } #xView.rdfs .rdbar { display:none; }
@@ -442,7 +443,7 @@ export async function openEpub(buf) {
   const opf = xml(await text(opfPath)), items = {};
   opf.querySelectorAll('manifest > item').forEach(it => { items[it.getAttribute('id')] = resolve(opfPath, it.getAttribute('href')); });
   return {
-    read, title: opf.getElementsByTagName('dc:title')[0]?.textContent || 'Untitled', author: opf.getElementsByTagName('dc:creator')[0]?.textContent || '',
+    read, lang: opf.getElementsByTagName('dc:language')[0]?.textContent.trim(), title: opf.getElementsByTagName('dc:title')[0]?.textContent || 'Untitled', author: opf.getElementsByTagName('dc:creator')[0]?.textContent || '',
     spine: [...opf.querySelectorAll('spine > itemref')].map(r => items[r.getAttribute('idref')]).filter(Boolean),
   };
 }
@@ -466,7 +467,7 @@ async function openPdf(buf) {
 }
 function reader(el) {
   const books = load('books', []), pos = load('pos', {});
-  let book = null, meta = null, ch = 0, urls = [], page = 0, pages = 1, ro, token = 0;
+  let book = null, meta = null, ch = 0, urls = [], page = 0, pages = 1, ro, token = 0, z = 1; // z: PDF zoom
   const fontSize = () => load('font', 19);
   const library = () => {
     ro?.disconnect(); book?.pdf?.loadingTask.destroy(); book = null; urls.forEach(URL.revokeObjectURL); urls = [];
@@ -500,27 +501,29 @@ function reader(el) {
   // Paged reading like a book: one screen = one page (two side by side in landscape). Swipe or tap the left/right edge to turn.
   // Text is cut into screen-sized pages with CSS columns; PDFs draw only the page(s) on screen.
   const GAP = 48, $ = q => el.querySelector(q);
-  const two = () => $('#rd').clientWidth > 900; // landscape iPad: open-book spread
+  const two = () => { const sp = load('spread', 0); return sp ? sp === 2 : $('#rd').clientWidth > 900; }; // 1 or 2 pages; until chosen: 2 in landscape
+  const zoomed = () => book.pdf && z > 1;
   const frac = () => book.pdf ? (book.sizes.length > 1 ? page / (book.sizes.length - 1) : 0) : (pages > 1 ? page / (pages - 1) : 0);
   const openBook = async m => {
     const rec = await idb('readonly', s => s.get(m.id));
     meta = m; book = m.type === 'epub' ? await openEpub(rec.data) : m.type === 'pdf' ? await openPdf(rec.data) : txtBook(rec.data, m.title);
     const n = (book.spine || book.chapters).length, np = book.sizes?.length;
-    ch = page = 0; pages = 1;
+    ch = page = 0; pages = 1; z = 1;
     el.innerHTML = `<div class="xbar rdbar rdtop"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${np ? book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}</option>`).join('') : Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
-      ${np ? '' : '<button id="rdsm">A−</button><button id="rdlg">A+</button>'}<button id="rdfull">⛶ Full screen</button></div><div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
+      <button id="rdsm" aria-label="Smaller">${np ? '🔍−' : 'A−'}</button><button id="rdlg" aria-label="Bigger">${np ? '🔍+' : 'A+'}</button><button id="rdsp"></button><button id="rdfull">⛶ Full screen</button></div><div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
       <div class="xbar rdbar rdbot"><button id="rdprev">◀</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">▶</button></div>`;
     const rd = $('#rd'), c = $('#rdc');
+    if (!np) c.lang = book.lang || 'de'; // lets Safari hyphenate the justified text correctly
     $('#rdback').onclick = () => { full(false); savePos(); library(); };
     $('#rdfull').onclick = () => full(!el.classList.contains('rdfs'));
     $('#rdch').onchange = e => { const v = +e.target.value; if (np) { page = v - (two() ? v % 2 : 0); drawPdf(); savePos(); } else go(v, 0); };
     $('#rdprev').onclick = () => turn(-1);
     $('#rdnext').onclick = () => turn(1);
-    if (!np) {
-      const zoom = d => { const f = frac(); store('font', Math.min(34, Math.max(13, fontSize() + d))); paginate(f); };
-      $('#rdsm').onclick = () => zoom(-2);
-      $('#rdlg').onclick = () => zoom(2);
-    }
+    $('#rdsm').onclick = () => zoom(1 / 1.25);
+    $('#rdlg').onclick = () => zoom(1.25);
+    const spLabel = () => { $('#rdsp').textContent = two() ? '▯▯ 2 pages' : '▯ 1 page'; };
+    $('#rdsp').onclick = () => { store('spread', two() ? 1 : 2); spLabel(); relayout(); };
+    spLabel();
     c.onclick = e => { // links inside the book jump to that part
       const a = e.target.closest('a'); if (!a) return;
       e.preventDefault();
@@ -528,23 +531,39 @@ function reader(el) {
       const i = book.spine.indexOf(resolve(book.spine[ch], href.split('#')[0] || book.spine[ch]));
       if (i >= 0) go(i, 0);
     };
-    let sx = null, sy = 0, dx = 0; // swipe: the page follows the finger, then turns or springs back
-    rd.onpointerdown = e => { sx = e.clientX; sy = e.clientY; dx = 0; };
+    // one finger: swipe turns the page (or moves a zoomed-in PDF page around); two fingers: pinch to zoom
+    let sx = null, sy = 0, dx = 0, lx = 0, ly = 0, panned = false, pinch0 = 0, ratio = 1;
+    const fingers = new Map(), spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+    rd.onpointerdown = e => {
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fingers.size === 2) { drag(0, true); sx = null; pinch0 = spread(); ratio = 1; return; }
+      sx = lx = e.clientX; sy = ly = e.clientY; dx = 0; panned = false;
+    };
     rd.onpointermove = e => {
-      if (sx === null || Math.abs(e.clientY - sy) > Math.abs(e.clientX - sx) + 10) return;
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch0 && fingers.size === 2) { ratio = spread() / pinch0; $('#rdc').style.transform = `scale(${ratio})`; return; }
+      if (sx === null) return;
+      if (zoomed()) {
+        const c = $('#rdc'); c.scrollLeft -= e.clientX - lx; c.scrollTop -= e.clientY - ly; lx = e.clientX; ly = e.clientY;
+        panned ||= Math.hypot(e.clientX - sx, e.clientY - sy) > 8; return;
+      }
+      if (Math.abs(e.clientY - sy) > Math.abs(e.clientX - sx) + 10) return;
       dx = e.clientX - sx; drag(dx);
     };
     rd.onpointerup = e => {
+      fingers.delete(e.pointerId);
+      if (pinch0) { if (fingers.size < 2) { $('#rdc').style.transform = ''; pinch0 = 0; zoom(ratio); } return; }
       if (sx === null) return; sx = null;
+      if (panned) return;
       if (Math.abs(dx) > 50) return turn(dx < 0 ? 1 : -1);
       drag(0, true);
       if (Math.abs(dx) < 8 && !e.target.closest('a')) { const r = rd.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.3) turn(-1); else if (x > 0.7) turn(1); else if (el.classList.contains('rdfs')) el.classList.toggle('bars'); }
     };
-    rd.onpointercancel = () => { sx = null; drag(0, true); };
+    rd.onpointercancel = e => { fingers.delete(e.pointerId); sx = null; pinch0 = 0; $('#rdc').style.transform = ''; drag(0, true); };
     let size = '';
     ro = new ResizeObserver(() => { // turning the iPad: re-cut pages, stay at the same place
       const s = rd.clientWidth + 'x' + rd.clientHeight; if (s === size) return; size = s;
-      if (book.pdf) { page -= two() ? page % 2 : 0; drawPdf(); } else paginate(frac());
+      relayout();
     });
     ro.observe(rd);
     const p = pos[m.id] || { ch: 0, frac: 0 };
@@ -563,8 +582,14 @@ function reader(el) {
   document.onfullscreenchange = document.onwebkitfullscreenchange = () => { // Safari's own ✕ ends ours too
     if (!(document.fullscreenElement || document.webkitFullscreenElement) && el.classList.contains('rdfs')) full(false);
   };
+  const relayout = () => { if (book.pdf) { page -= two() ? page % 2 : 0; drawPdf(); } else paginate(frac()); };
+  const zoom = f => { // PDFs: zoom the page (100–300%); books: change the font size
+    if (book.pdf) { const nz = Math.min(3, Math.max(1, Math.round(z * f * 100) / 100)); if (nz !== z) { z = nz; drawPdf(); } return; }
+    const fr = frac(); store('font', Math.min(40, Math.max(12, Math.round(fontSize() * f)))); paginate(fr);
+  };
   const drag = (dx, snap) => {
     const c = $('#rdc');
+    if (zoomed()) return;
     if (book.pdf) { c.style.transition = snap ? 'transform .2s' : 'none'; c.style.transform = dx ? `translateX(${dx}px)` : ''; }
     else if (snap) c.scrollTo({ left: page * (c.clientWidth + GAP), behavior: 'smooth' });
     else c.scrollLeft = page * (c.clientWidth + GAP) - dx;
@@ -585,16 +610,19 @@ function reader(el) {
   };
   const drawPdf = async d => {
     const c = $('#rdc'), k = two() ? 2 : 1, my = ++token, W = (c.clientWidth - (k - 1) * 16) / k, H = c.clientHeight;
+    const mid = [(c.scrollLeft + c.clientWidth / 2) / (c.scrollWidth || 1), (c.scrollTop + c.clientHeight / 2) / (c.scrollHeight || 1)]; // keep the zoom centred
     const cvs = await Promise.all([page, page + 1].slice(0, k).filter(i => i < book.sizes.length).map(async i => {
-      const pg = await book.pdf.getPage(i + 1), v1 = pg.getViewport({ scale: 1 }), s = Math.min(W / v1.width, H / v1.height);
-      const v = pg.getViewport({ scale: s * (devicePixelRatio || 1) }), cv = document.createElement('canvas');
+      const pg = await book.pdf.getPage(i + 1), v1 = pg.getViewport({ scale: 1 }), s = Math.min(W / v1.width, H / v1.height) * z;
+      const px = Math.min(devicePixelRatio || 1, Math.sqrt(16e6 / (v1.width * s * v1.height * s))); // Safari refuses canvases over ~16.7 million pixels
+      const v = pg.getViewport({ scale: s * px }), cv = document.createElement('canvas');
       cv.width = v.width; cv.height = v.height; cv.style.width = v1.width * s + 'px'; cv.style.height = v1.height * s + 'px';
       await pg.render({ canvas: cv, viewport: v }).promise; return cv;
     }));
     if (my !== token || !book) return cvs.forEach(cv => { cv.width = 0; });
     c.querySelectorAll('canvas').forEach(cv => { cv.width = 0; }); // give the memory back right away
-    c.replaceChildren(...cvs); $('#rdch').value = page; updPct();
-    if (d) slideIn(d);
+    const inner = document.createElement('div'); inner.className = 'pdfin'; inner.append(...cvs); c.replaceChildren(inner);
+    if (d) { c.scrollLeft = c.scrollTop = 0; slideIn(d); } else { c.scrollLeft = mid[0] * c.scrollWidth - c.clientWidth / 2; c.scrollTop = mid[1] * c.scrollHeight - c.clientHeight / 2; }
+    $('#rdch').value = page; updPct();
   };
   const paginate = f => {
     const c = $('#rdc'); if (!c?.classList.contains('txt')) return;
@@ -607,7 +635,7 @@ function reader(el) {
   const savePos = () => { if (!book || !meta) return; pos[meta.id] = { ch: book.pdf ? 0 : ch, frac: frac() }; store('pos', pos); };
   const updPct = () => {
     const n = (book.spine || book.chapters).length, pct = Math.round((ch + frac()) / n * 100), np = book.sizes?.length;
-    $('#rdpct').textContent = np ? `Page ${page + 1}${two() && page + 1 < np ? '–' + (page + 2) : ''} of ${np} · ${pct}%`
+    $('#rdpct').textContent = np ? `Page ${page + 1}${two() && page + 1 < np ? '–' + (page + 2) : ''} of ${np} · ${pct}%${z > 1 ? ` · zoom ${Math.round(z * 100)}%` : ''}`
       : `${n > 1 ? `Part ${ch + 1}/${n} · ` : ''}Page ${page + 1} of ${pages} · ${pct}% of the book`;
   };
   const go = async (i, f, d = 0) => {
