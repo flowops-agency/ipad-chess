@@ -271,7 +271,7 @@ export function chat(el) {
   el.innerHTML = `<div class="xbar"><select id="cmodel">${MODELS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
       <select id="ceff">${EFFORTS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
       <label><input type="checkbox" id="chw"> ✍ Answer in handwriting</label><span class="grow"></span>
-      <button id="cset">📝 My instructions</button><button id="cnew">New chat</button></div>
+      <button id="cset" title="My instructions & password" aria-label="My instructions and password">⋯</button><button id="cnew">New chat</button></div>
     <div class="card chatset" id="csetp" hidden>
       <label><b>My instructions</b> <span class="muted">– the AI reads this before every chat, so you don't have to repeat it. Optional.</span><br>
         <textarea id="csys" style="width:100%" placeholder="e.g. Always answer in German. Keep it short and simple. I'm in 9th grade."></textarea></label>
@@ -287,7 +287,7 @@ export function chat(el) {
   const saveOpt = () => { s.model = $('#cmodel').value; s.effort = $('#ceff').value; s.hw = $('#chw').checked; store('chatOpt', s); };
   $('#cmodel').onchange = $('#ceff').onchange = $('#chw').onchange = saveOpt;
   const pwStatus = () => { $('#cpwst').textContent = load('chatPw', '') ? '– saved ✓ (only needed once)' : '– needed once so only you can use the chat'; };
-  $('#cpw').onchange = () => { store('chatPw', $('#cpw').value.trim()); pwStatus(); };
+  $('#cpw').oninput = () => { store('chatPw', $('#cpw').value.trim()); pwStatus(); }; // saved while typing, so it can't get lost
   $('#cdone').onclick = () => { $('#csetp').hidden = true; };
   pwStatus();
   $('#csys').oninput = () => store('chatSys', $('#csys').value);
@@ -339,6 +339,7 @@ export function chat(el) {
     if (!reply.content) { msgs.splice(-2, 2); $('#chatin').value = text; pics = sent; } // nothing came back: put the question back to resend
     $('#cpics').textContent = err ? '⚠️ ' + err : pics.length ? `🖼 ${pics.length} photo(s) attached` : '';
     if (/password/i.test(err)) $('#csetp').hidden = false;
+    else if (reply.content) $('#csetp').hidden = true; // it worked: get the box out of the way
     persist(); paint();
     if (s.hw && reply.content && !err) toHand(reply.content);
   };

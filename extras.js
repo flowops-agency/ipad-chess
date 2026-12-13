@@ -45,6 +45,10 @@ const CSS = `
 #rdc.txt { overflow:hidden; column-gap:48px; column-fill:auto; } #rdc.txt img, #rdc.txt svg { max-width:100%; max-height:var(--h); height:auto; object-fit:contain; break-inside:avoid; }
 #rdc.pdf { display:flex; align-items:center; justify-content:center; gap:16px; } #rdc.pdf canvas { background:#fff; box-shadow:0 1px 4px #0003; }
 .rd a { color:inherit; }
+#xView.rdfs { position:fixed; inset:0; z-index:100; background:var(--bg); padding:max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
+#xView.rdfs .rd { border-radius:0; } #xView.rdfs .rdbar { display:none; }
+#xView.rdfs.bars .rdbar { display:flex; position:absolute; left:8px; right:8px; z-index:2; background:var(--bg); padding:8px; border-radius:12px; box-shadow:0 2px 12px #0004; }
+#xView.rdfs .rdtop { top:max(8px, env(safe-area-inset-top)); } #xView.rdfs .rdbot { bottom:max(8px, env(safe-area-inset-bottom)); }
 `;
 
 let root, view, current, onLeave;
@@ -503,11 +507,12 @@ function reader(el) {
     meta = m; book = m.type === 'epub' ? await openEpub(rec.data) : m.type === 'pdf' ? await openPdf(rec.data) : txtBook(rec.data, m.title);
     const n = (book.spine || book.chapters).length, np = book.sizes?.length;
     ch = page = 0; pages = 1;
-    el.innerHTML = `<div class="xbar"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${np ? book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}</option>`).join('') : Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
-      ${np ? '' : '<button id="rdsm">A−</button><button id="rdlg">A+</button>'}</div><div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
-      <div class="xbar"><button id="rdprev">◀</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">▶</button></div>`;
+    el.innerHTML = `<div class="xbar rdbar rdtop"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${np ? book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}</option>`).join('') : Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
+      ${np ? '' : '<button id="rdsm">A−</button><button id="rdlg">A+</button>'}<button id="rdfull">⛶ Full screen</button></div><div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
+      <div class="xbar rdbar rdbot"><button id="rdprev">◀</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">▶</button></div>`;
     const rd = $('#rd'), c = $('#rdc');
-    $('#rdback').onclick = () => { savePos(); library(); };
+    $('#rdback').onclick = () => { full(false); savePos(); library(); };
+    $('#rdfull').onclick = () => full(!el.classList.contains('rdfs'));
     $('#rdch').onchange = e => { const v = +e.target.value; if (np) { page = v - (two() ? v % 2 : 0); drawPdf(); savePos(); } else go(v, 0); };
     $('#rdprev').onclick = () => turn(-1);
     $('#rdnext').onclick = () => turn(1);
@@ -533,7 +538,7 @@ function reader(el) {
       if (sx === null) return; sx = null;
       if (Math.abs(dx) > 50) return turn(dx < 0 ? 1 : -1);
       drag(0, true);
-      if (Math.abs(dx) < 8 && !e.target.closest('a')) { const r = rd.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.3) turn(-1); else if (x > 0.7) turn(1); }
+      if (Math.abs(dx) < 8 && !e.target.closest('a')) { const r = rd.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.3) turn(-1); else if (x > 0.7) turn(1); else if (el.classList.contains('rdfs')) el.classList.toggle('bars'); }
     };
     rd.onpointercancel = () => { sx = null; drag(0, true); };
     let size = '';
@@ -544,6 +549,19 @@ function reader(el) {
     ro.observe(rd);
     const p = pos[m.id] || { ch: 0, frac: 0 };
     if (np) { page = Math.round(p.frac * (np - 1)); page -= two() ? page % 2 : 0; drawPdf(); } else go(p.ch, p.frac);
+  };
+  // Full screen: only the page is left; tap the middle to show the controls. Also asks Safari to hide its own bars.
+  const full = on => {
+    const d = document, root = d.documentElement, fs = d.fullscreenElement || d.webkitFullscreenElement;
+    el.classList.toggle('rdfs', on); el.classList.remove('bars');
+    if ($('#rdfull')) $('#rdfull').textContent = on ? '✕ Exit full screen' : '⛶ Full screen';
+    try {
+      if (on && !fs) (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root)?.catch?.(() => {});
+      if (!on && fs) (d.exitFullscreen || d.webkitExitFullscreen)?.call(d)?.catch?.(() => {});
+    } catch { } // not allowed (e.g. iPhone): the in-page full screen still works
+  };
+  document.onfullscreenchange = document.onwebkitfullscreenchange = () => { // Safari's own ✕ ends ours too
+    if (!(document.fullscreenElement || document.webkitFullscreenElement) && el.classList.contains('rdfs')) full(false);
   };
   const drag = (dx, snap) => {
     const c = $('#rdc');
@@ -619,7 +637,7 @@ function reader(el) {
     if (d) slideIn(d);
     savePos();
   };
-  onLeave = () => { savePos(); ro?.disconnect(); token++; }; // leaving the Reader: stop watching the screen size
+  onLeave = () => { if (book) full(false); savePos(); ro?.disconnect(); token++; }; // leaving the Reader: stop watching the screen size
   library();
 }
 
