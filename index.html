@@ -1160,13 +1160,16 @@ cur ? restore(cur) : newGame({ mode: 'bot', level: S.level, color: 'w' });
 
 // ---------- offline ----------
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js');
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => // also look for updates when the tab comes back from the background
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {})));
+  navigator.serviceWorker.addEventListener('controllerchange', () => had && location.reload()); // a new version just arrived: show it right away (games are autosaved)
   navigator.storage?.persist?.();
   const check = async () => {
     const keys = await caches.keys();
     const c = keys.length && await caches.open(keys.at(-1));
     const ok = c && (await Promise.all(['chess.js', 'stockfish-19-lite-single.wasm', 'puzzles.json', 'openings.json', 'pieces/wK.svg'].map(u => c.match(u)))).every(Boolean);
-    $('offline').textContent = ok ? '✓ Ready offline' : 'Preparing offline…';
+    $('offline').textContent = ok ? `✓ Ready offline · ${keys.at(-1).replace('chess-', '')}` : 'Preparing offline…';
     if (!ok) setTimeout(check, 1500);
   };
   navigator.serviceWorker.ready.then(check);
