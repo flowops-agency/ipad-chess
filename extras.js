@@ -521,7 +521,7 @@ function reader(el) {
     $('#rdnext').onclick = () => turn(1);
     $('#rdsm').onclick = () => zoom(1 / 1.25);
     $('#rdlg').onclick = () => zoom(1.25);
-    const spLabel = () => { $('#rdsp').textContent = two() ? '▯▯ 2 pages' : '▯ 1 page'; };
+    const spLabel = () => { $('#rdsp').textContent = two() ? '2 pages' : '1 page'; };
     $('#rdsp').onclick = () => { store('spread', two() ? 1 : 2); spLabel(); relayout(); };
     spLabel();
     c.onclick = e => { // links inside the book jump to that part
