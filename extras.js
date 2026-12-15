@@ -46,6 +46,8 @@ const CSS = `
 #rdc.txt { text-align:justify; -webkit-hyphens:auto; hyphens:auto; }
 #rdc.pdf { display:flex; overflow:hidden; } .pdfin { display:flex; gap:16px; margin:auto; align-items:center; } .pdfin canvas { flex:none; background:#fff; box-shadow:0 1px 4px #0003; }
 .rd a { color:inherit; }
+.rdfind { position:fixed; inset:0; z-index:60; background:var(--bg); padding:max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; }
+#rdlist { flex:1; overflow-y:auto; display:grid; gap:6px; align-content:start; } #rdlist button { text-align:left; padding:10px; line-height:1.4; }
 #xView.rdfs { position:fixed; inset:0; z-index:100; background:var(--bg); padding:max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom)); }
 #xView.rdfs .rd { border-radius:0; } #xView.rdfs .rdbar { display:none; }
 #xView.rdfs.bars .rdbar { display:flex; position:absolute; left:8px; right:8px; z-index:2; background:var(--bg); padding:8px; border-radius:12px; box-shadow:0 2px 12px #0004; }
@@ -466,8 +468,8 @@ async function openPdf(buf) {
   return { pdf, sizes, title: info.Title, author: info.Author || '', chapters: [''] };
 }
 function reader(el) {
-  const books = load('books', []), pos = load('pos', {});
-  let book = null, meta = null, ch = 0, urls = [], page = 0, pages = 1, ro, token = 0, z = 1; // z: PDF zoom
+  const books = load('books', []), pos = load('pos', {}), marks = load('marks', {});
+  let book = null, meta = null, ch = 0, urls = [], page = 0, pages = 1, ro, token = 0, z = 1, texts = []; // z: PDF zoom; texts: searchable text per part
   const fontSize = () => load('font', 19);
   const library = () => {
     ro?.disconnect(); book?.pdf?.loadingTask.destroy(); book = null; urls.forEach(URL.revokeObjectURL); urls = [];
@@ -493,7 +495,7 @@ function reader(el) {
       const { open: o, del } = e.target.dataset;
       if (o !== undefined) openBook(books[o]);
       if (del !== undefined && confirm(`Delete "${books[del].title}"?`)) {
-        await idb('readwrite', s => s.delete(books[del].id)); delete pos[books[del].id];
+        await idb('readwrite', s => s.delete(books[del].id)); delete pos[books[del].id]; delete marks[books[del].id]; store('marks', marks);
         books.splice(del, 1); store('books', books); store('pos', pos); library();
       }
     };
@@ -508,10 +510,10 @@ function reader(el) {
     const rec = await idb('readonly', s => s.get(m.id));
     meta = m; book = m.type === 'epub' ? await openEpub(rec.data) : m.type === 'pdf' ? await openPdf(rec.data) : txtBook(rec.data, m.title);
     const n = (book.spine || book.chapters).length, np = book.sizes?.length;
-    ch = page = 0; pages = 1; z = 1;
+    ch = page = 0; pages = 1; z = 1; texts = [];
     el.innerHTML = `<div class="xbar rdbar rdtop"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${np ? book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}</option>`).join('') : Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
       <button id="rdsm" aria-label="Smaller">${np ? '🔍−' : 'A−'}</button><button id="rdlg" aria-label="Bigger">${np ? '🔍+' : 'A+'}</button><button id="rdsp"></button><button id="rdfull">⛶ Full screen</button></div><div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
-      <div class="xbar rdbar rdbot"><button id="rdprev">◀</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">▶</button></div>`;
+      <div class="xbar rdbar rdbot"><button id="rdmark"></button><select id="rdmks" style="max-width:35%"></select><button id="rdfind">🔎 Search</button><button id="rdprev">◀</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">▶</button></div>`;
     const rd = $('#rd'), c = $('#rdc');
     if (!np) c.lang = book.lang || 'de'; // lets Safari hyphenate the justified text correctly
     $('#rdback').onclick = () => { full(false); savePos(); library(); };
@@ -519,6 +521,9 @@ function reader(el) {
     $('#rdch').onchange = e => { const v = +e.target.value; if (np) { page = v - (two() ? v % 2 : 0); drawPdf(); savePos(); } else go(v, 0); };
     $('#rdprev').onclick = () => turn(-1);
     $('#rdnext').onclick = () => turn(1);
+    $('#rdmark').onclick = () => { const list = marks[meta.id] ??= [], cur = here(), i = list.findIndex(m => sameSpot(m, cur)); i < 0 ? list.push(cur) : list.splice(i, 1); store('marks', marks); marksUI(); };
+    $('#rdmks').onchange = e => { const m = (marks[meta.id] || [])[e.target.value]; if (m) jump(m); };
+    $('#rdfind').onclick = openFind;
     $('#rdsm').onclick = () => zoom(1 / 1.25);
     $('#rdlg').onclick = () => zoom(1.25);
     const spLabel = () => { $('#rdsp').textContent = two() ? '2 pages' : '1 page'; };
@@ -532,7 +537,7 @@ function reader(el) {
       if (i >= 0) go(i, 0);
     };
     // one finger: swipe turns the page (or moves a zoomed-in PDF page around); two fingers: pinch to zoom
-    let sx = null, sy = 0, dx = 0, lx = 0, ly = 0, panned = false, pinch0 = 0, ratio = 1;
+    let sx = null, sy = 0, dx = 0, lx = 0, ly = 0, panned = false, pinch0 = 0, ratio = 1, lastTap = { t: 0, x: 0, y: 0 };
     const fingers = new Map(), spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
     rd.onpointerdown = e => {
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
@@ -557,7 +562,14 @@ function reader(el) {
       if (panned) return;
       if (Math.abs(dx) > 50) return turn(dx < 0 ? 1 : -1);
       drag(0, true);
-      if (Math.abs(dx) < 8 && !e.target.closest('a')) { const r = rd.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; if (x < 0.3) turn(-1); else if (x > 0.7) turn(1); else if (el.classList.contains('rdfs')) el.classList.toggle('bars'); }
+      if (Math.abs(dx) < 8 && !e.target.closest('a')) {
+        const r = rd.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, now = Date.now();
+        const dbl = book.pdf && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40;
+        lastTap = { t: now, x: e.clientX, y: e.clientY };
+        if (x < 0.3) turn(-1); else if (x > 0.7) turn(1);
+        else if (dbl) { lastTap.t = 0; if (el.classList.contains('rdfs')) el.classList.toggle('bars'); zoom(z > 1 ? 1 / z : 2 / z); } // double tap on a PDF: zoom in or back out (the first tap already toggled the bars)
+        else if (el.classList.contains('rdfs')) el.classList.toggle('bars');
+      }
     };
     rd.onpointercancel = e => { fingers.delete(e.pointerId); sx = null; pinch0 = 0; $('#rdc').style.transform = ''; drag(0, true); };
     let size = '';
@@ -632,11 +644,51 @@ function reader(el) {
     page = Math.min(pages - 1, Math.round(f * (pages - 1)));
     c.scrollLeft = page * step; updPct();
   };
+  // Bookmarks: a place in the book (PDF: page, text: part + share of the part). Search: whole book, tap a hit to go there.
+  const here = () => ({ ch: book.pdf ? 0 : ch, frac: +frac().toFixed(4), label: book.pdf ? `Page ${page + 1} of ${book.sizes.length}` : `${(book.spine || book.chapters).length > 1 ? `Part ${ch + 1} · ` : ''}${Math.round(frac() * 100)}% through` });
+  const sameSpot = (a, b) => a.ch === b.ch && Math.abs(a.frac - b.frac) < 0.0005;
+  const marksUI = () => {
+    const list = marks[meta.id] || [], on = list.some(m => sameSpot(m, here()));
+    $('#rdmark').textContent = on ? '🔖 Remove mark' : '🔖 Mark here';
+    $('#rdmks').innerHTML = `<option value="">Bookmarks (${list.length})</option>` + list.map((m, i) => `<option value="${i}">${esc(m.label)}</option>`).join('');
+  };
+  const jump = m => {
+    if (book.pdf) { page = Math.round(m.frac * (book.sizes.length - 1)); page -= two() ? page % 2 : 0; drawPdf(); savePos(); }
+    else go(m.ch, m.frac);
+  };
+  const chapterText = async i => {
+    if (texts[i] === undefined) {
+      const data = book.chapters ? null : await book.read(book.spine[i]), html = book.chapters ? book.chapters[i] : data ? new TextDecoder().decode(data) : '';
+      texts[i] = new DOMParser().parseFromString(html, 'text/html').body.textContent.replace(/\s+/g, ' ');
+    }
+    return texts[i];
+  };
+  const openFind = () => {
+    el.insertAdjacentHTML('beforeend', `<div class="rdfind"><div class="xbar"><input type="search" id="rdq" class="grow" placeholder="Search this book"><button class="primary" id="rdgo">Find</button><button id="rdx">✕ Close</button></div><div class="muted" id="rdfres"></div><div id="rdlist"></div></div>`);
+    const close = () => $('.rdfind')?.remove();
+    $('#rdx').onclick = close;
+    $('#rdgo').onclick = async () => {
+      const q = $('#rdq').value.trim(), lq = q.toLowerCase(), n = book.sizes?.length || (book.spine || book.chapters).length, hits = [];
+      if (!q) return;
+      for (let i = 0; i < n && hits.length < 300 && $('.rdfind'); i++) {
+        $('#rdfres').textContent = `Searching… ${book.pdf ? 'page' : 'part'} ${i + 1} of ${n}`;
+        const txt = book.pdf ? (await (await book.pdf.getPage(i + 1)).getTextContent()).items.map(it => it.str).join(' ') : await chapterText(i), low = txt.toLowerCase();
+        for (let k = low.indexOf(lq); k >= 0 && hits.length < 300; k = low.indexOf(lq, k + lq.length)) hits.push({ ch: book.pdf ? 0 : i, frac: book.pdf ? i / Math.max(1, n - 1) : k / txt.length, label: book.pdf ? `Page ${i + 1}` : `Part ${i + 1}`,
+          html: `…${esc(txt.slice(Math.max(0, k - 40), k))}<b>${esc(txt.slice(k, k + q.length))}</b>${esc(txt.slice(k + q.length, k + q.length + 40))}…` });
+      }
+      if (!$('.rdfind')) return;
+      $('#rdfres').textContent = hits.length ? `${hits.length >= 300 ? 'More than 300' : hits.length} found. Tap one to go there.` : 'Nothing found.';
+      $('#rdlist').innerHTML = hits.map((h, i) => `<button data-h="${i}"><b>${h.label}</b><br>${h.html}</button>`).join('');
+      $('#rdlist').onclick = e => { const h = hits[e.target.closest('[data-h]')?.dataset.h]; if (h) { close(); jump(h); } };
+    };
+    $('#rdq').focus();
+  };
   const savePos = () => { if (!book || !meta) return; pos[meta.id] = { ch: book.pdf ? 0 : ch, frac: frac() }; store('pos', pos); };
   const updPct = () => {
     const n = (book.spine || book.chapters).length, pct = Math.round((ch + frac()) / n * 100), np = book.sizes?.length;
     $('#rdpct').textContent = np ? `Page ${page + 1}${two() && page + 1 < np ? '–' + (page + 2) : ''} of ${np} · ${pct}%${z > 1 ? ` · zoom ${Math.round(z * 100)}%` : ''}`
       : `${n > 1 ? `Part ${ch + 1}/${n} · ` : ''}Page ${page + 1} of ${pages} · ${pct}% of the book`;
+    marksUI();
   };
   const go = async (i, f, d = 0) => {
     ch = i; $('#rdch').value = i;
@@ -692,6 +744,45 @@ function notes(el) {
   render();
 }
 
+// ---------- Backup ----------
+// One file with everything: settings, games, handwriting letters, notes, chats and books. Layout: 4-byte header length, JSON header, then the book files.
+const BK = 'edge-chess-backup';
+async function backup(el) {
+  const kept = await navigator.storage?.persisted?.();
+  el.innerHTML = `<div class="card" style="padding:16px;display:grid;gap:14px;max-width:640px;align-content:start">
+    <div class="${kept ? 'muted' : 'bad'}">${kept ? '✓ Safari has agreed to keep this app’s storage.' : '⚠ Safari may clear this app’s data after days without use. Save a backup now and then.'}</div>
+    <div><b>Save a backup</b><div class="muted">One file with everything: games, settings, handwriting letters, notes, chats and books. Save it to Files, or send it to yourself.</div></div>
+    <button class="primary" id="bkmake">💾 Save backup</button>
+    <div><b>Restore a backup</b><div class="muted">Replaces everything in this app with the backup.</div></div>
+    <button id="bkpick">📂 Restore from a backup file</button><input type="file" id="bkfile" style="display:none"></div>`;
+  el.querySelector('#bkmake').onclick = async () => {
+    const local = Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('chess.')).map(k => [k, localStorage.getItem(k)]));
+    const books = await idb('readonly', s => s.getAll());
+    const head = new TextEncoder().encode(JSON.stringify({ app: BK, made: new Date().toISOString(), local, books: books.map(b => ({ id: b.id, bytes: b.data.byteLength })) }));
+    const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length);
+    const file = new File([new Blob([len, head, ...books.map(b => b.data)])], `edge-chess-backup-${new Date().toISOString().slice(0, 10)}.chessbackup`, { type: 'application/octet-stream' });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { } return; }
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+  };
+  el.querySelector('#bkpick').onclick = () => el.querySelector('#bkfile').click();
+  el.querySelector('#bkfile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (!confirm('Restore this backup? Everything in this app on this iPad will be replaced by the backup.')) return;
+    try {
+      const buf = await f.arrayBuffer(), n = new DataView(buf).getUint32(0), head = JSON.parse(new TextDecoder().decode(buf.slice(4, 4 + n)));
+      if (head.app !== BK) throw new Error('this file is not a backup of this app');
+      let off = 4 + n;
+      const books = head.books.map(b => { const r = { id: b.id, data: buf.slice(off, off + b.bytes) }; off += b.bytes; return r; });
+      Object.keys(localStorage).filter(k => k.startsWith('chess.')).forEach(k => localStorage.removeItem(k));
+      for (const [k, v] of Object.entries(head.local)) localStorage.setItem(k, v);
+      const d = await db(), tx = d.transaction('books', 'readwrite'), st = tx.objectStore('books');
+      st.clear(); books.forEach(b => st.put(b));
+      await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+      location.reload();
+    } catch (err) { alert(`Could not restore: ${err.message}`); }
+  };
+}
+
 // a Map keeps this order (a plain object would sort the name "2048" first)
-const APPS = new Map([['Connect Four', connectFour], ['Checkers', checkers], ['Sudoku', sudoku], ['2048', game2048], ['Minesweeper', minesweeper], ['Reader', reader], ['Notes', notes],
+const APPS = new Map([['Connect Four', connectFour], ['Checkers', checkers], ['Sudoku', sudoku], ['2048', game2048], ['Minesweeper', minesweeper], ['Reader', reader], ['Notes', notes], ['Backup', backup],
   ...['Handwriting', 'Chat'].map(n => [n, el => import('./write.js').then(m => current === n && m[n === 'Chat' ? 'chat' : 'handwriting'](el))])]);

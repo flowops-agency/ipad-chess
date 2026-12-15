@@ -1,11 +1,11 @@
 // Self-check for write.js: baselines sit on the ruled lines, preview == PDF (same seed), PDF parses. Run: node tools/test_write.mjs
 import assert from 'node:assert';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
-const { layout, geometry, makePdf } = await import('../write.js');
-const box = { w: 1, s: [[0, -1, 1, -1, 1, 0, 0, 0, 0, -1]] }; // a square from the x-height line to the baseline
+const { layout, geometry, makePdf, fit } = await import('../write.js');
+const box = { w: 1, s: [[0, -1, 1, -1, 1, 0]] }; // a stroke from the x-height line across and down to the baseline, leaving on the right like real letters
 const glyphs = Object.fromEntries([...'abcdefghijklmnopqrstuvwxyz'].map(c => [c, [box, box]]));
 const text = 'hallo welt '.repeat(500) + '\nzweiter absatz Ö';
-for (const paper of ['lined', 'squared', 'blank']) for (const size of [0, 1, 2]) {
+for (const paper of ['lined', 'wide', 'dotted', 'squared', 'blank']) for (const size of [0, 1, 2]) {
   const o = { paper, size, connect: false, ink: 'blue' }, g = geometry(o), r = layout(text, glyphs, o, 42);
   assert.ok(r.pages.length >= 2, 'long text spills onto a second page'); assert.deepEqual(r.missing, ['Ö']);
   if (paper === 'squared') assert.ok(Math.abs(g.L / g.grid - Math.round(g.L / g.grid)) < 1e-9, 'line pitch is whole squares');
@@ -17,6 +17,15 @@ for (const paper of ['lined', 'squared', 'blank']) for (const size of [0, 1, 2])
   }
   assert.deepEqual(layout(text, glyphs, o, 42), r, 'same seed, same writing');
 }
+// letters fit their box: small letters x-height, tall letters to the top line, capitals to the cap line, dots above stay above
+const ys = gl => gl.s.flatMap(s => s.filter((_, i) => i % 2));
+const small = fit({ w: 1, s: [[0, -0.6, 1, 0.2]] }, 'a'), tall = fit({ w: 1, s: [[0, -3, 0, 0]] }, 'b'), cap = fit({ w: 1, s: [[0, -2, 0, 0]] }, 'A');
+assert.deepEqual([Math.min(...ys(small)), Math.max(...ys(small))].map(n => +n.toFixed(6)), [-1, 0], 'small letter: x-height to baseline');
+assert.deepEqual([Math.min(...ys(tall)), Math.max(...ys(tall))], [-2, 0], 'tall letter: top line to baseline');
+assert.deepEqual([Math.min(...ys(cap)), Math.max(...ys(cap))], [-2.5, 0], 'capital: cap line to baseline');
+const dotted = fit({ w: 1, s: [[0, -1, 0, 0], [0.5, -1.7]] }, 'i');
+assert.equal(dotted.s[1][1], -1.7, 'the dot above an i stays above the letter body');
+const dot = { w: 1, s: [[0, 0]] }; assert.strictEqual(fit(dot, '.'), dot, 'punctuation is not resized');
 const lowerOnly = layout('hallo', glyphs, { paper: 'lined', size: 1, connect: true, ink: 'blue' }, 1);
 assert.ok(lowerOnly.pages[0].strokes.length > 5, 'connections add join strokes');
 assert.deepEqual(layout('Ö', glyphs, { paper: 'lined', size: 1 }, 1).missing, ['Ö']);

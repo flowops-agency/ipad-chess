@@ -797,7 +797,17 @@ $('lines').onclick = e => { if (e.target.id === 'thrBtn') { showThreat = !showTh
 $('btnHint').onclick = hint;
 $('btnReview').onclick = review;
 $('btnAnalyze').onclick = () => { // analysis board from this game; the button then returns to the game
-  if (G.back) return restore(structuredClone(G.back));
+  if (G.back) { // back to the game; if you tried moves in analysis, offer to keep them as a saved game
+    const bk = new Chess(G.startFen || undefined);
+    if (G.back.pgn) bk.loadPgn(G.back.pgn);
+    if (bk.history().join(' ') !== game.history().join(' ') && confirm('Keep your analysis? OK saves it to Saved games. Cancel throws it away.')) {
+      const keep = structuredClone(G); delete keep.back;
+      const list = load('saved', []);
+      list.unshift({ name: `Analysis ${new Date().toLocaleString()}`, date: new Date().toLocaleString(), moves: Math.ceil(game.history().length / 2), result: null, state: keep });
+      store('saved', list); renderGames();
+    }
+    return restore(structuredClone(G.back));
+  }
   save(); const back = structuredClone(G);
   botToken++; thinking = false;
   Object.assign(G, { mode: 'analysis', bot: null, clock: null, times: null, result: null, back }); game.removeHeader('Result');

@@ -8,9 +8,9 @@ const CSS = `
 .hwchars button { width:40px; height:40px; padding:0; font-size:18px; position:relative; }
 .hwchars button.ok { border-color:#43a047; } .hwchars button i { position:absolute; right:2px; bottom:0; font-size:10px; font-style:normal; opacity:.7; }
 .hwmain { flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; align-items:center; }
-#hwpad { width:min(100%, calc(62cqh * 1.125)); aspect-ratio:9/8; background:#fff; border-radius:10px; touch-action:none; box-shadow:0 1px 4px #0003; }
+#hwpad { width:min(100%, calc(62cqh * 9 / 8.6)); aspect-ratio:9/8.6; background:#fff; border-radius:10px; touch-action:none; box-shadow:0 1px 4px #0003; }
 .hwvars { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
-.hwvars span { position:relative; } .hwvars canvas { width:72px; height:64px; background:#fff; border-radius:6px; border:1px solid var(--line); }
+.hwvars span { position:relative; } .hwvars canvas { width:72px; height:69px; background:#fff; border-radius:6px; border:1px solid var(--line); }
 .hwvars b { position:absolute; top:-6px; right:-6px; background:#e53935; color:#fff; border-radius:50%; width:20px; height:20px; font-size:13px; display:flex; align-items:center; justify-content:center; }
 #hwtext { height:15cqh; resize:none; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
 #hwprev { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center; gap:10px; }
@@ -39,14 +39,39 @@ const MM = 72 / 25.4, PAGE = [210 * MM, 297 * MM]; // A4 in PDF points
 export const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 // Page geometry. Baselines sit exactly on the ruled lines; on squared paper the line pitch is a whole number of 5 mm squares.
+// Every letter fills a box of the same height, so small letters match and tall ones stand out. [top, bottom] in x-height units.
+const ASC = 'bdfhklt' + 'ß', DESC = 'gjpqy';
+export function bandOf(ch) {
+  if (ASC.includes(ch)) return [-2, 0];
+  if (DESC.includes(ch)) return [-1, 1];
+  if (/^[aceimnorsuvwxzäöü]$/.test(ch)) return [-1, 0];
+  if (/^[A-ZÄÖÜ]$/.test(ch)) return [-2.5, 0];
+  if (/^[0-9]$/.test(ch)) return [-2, 0];
+  return null; // punctuation keeps the size you drew
+}
+// Stretches a taught letter into its box. Dots above the x-height (i, j, ä, ö, ü) are not counted, so they do not shrink the letter.
+export function fit(gl, ch) {
+  const band = bandOf(ch), ys = s => s.filter((_, i) => i % 2);
+  if (!band) return gl;
+  const body = gl.s.filter(s => !(Math.max(...ys(s)) - Math.min(...ys(s)) < 0.4 && Math.max(...ys(s)) < -1));
+  if (!body.length) return gl;
+  const lo = Math.min(...body.flatMap(ys)), hi = Math.max(...body.flatMap(ys));
+  if (hi - lo < 0.3) return gl; // too small to measure
+  const k = (band[1] - band[0]) / (hi - lo);
+  return { w: gl.w, s: gl.s.map(s => s.map((n, i) => i % 2 ? band[0] + (n - lo) * k : n)) };
+}
 export function geometry(o) {
   const xh = [2, 2.5, 3][o.size] * MM, grid = 5 * MM;
   const L = o.paper === 'squared' ? (o.size === 0 ? grid : 2 * grid) : xh * 3.4;
   return { xh, L, grid, left: 20 * MM, right: PAGE[0] - 15 * MM, top: 25 * MM, bottom: PAGE[1] - 15 * MM };
 }
+const LOOK = { lined: [[.62, .7, .84], .5], wide: [[.62, .7, .84], .5], dotted: [[.5, .57, .7], 1.6], squared: [[.77, .81, .88], .3], blank: [[.77, .81, .88], .3] }; // paper colour (0–1) and line width
 function paper(ctx, o) { // adds the paper's lines to the current path
   const g = geometry(o);
-  if (o.paper === 'lined') for (let y = g.top + g.L; y <= g.bottom; y += g.L) { ctx.moveTo(10 * MM, y); ctx.lineTo(PAGE[0] - 10 * MM, y); }
+  if (o.paper === 'lined' || o.paper === 'wide') for (let y = g.top + g.L; y <= g.bottom; y += g.L) {
+    const x0 = o.paper === 'wide' ? 0 : 10 * MM; ctx.moveTo(x0, y); ctx.lineTo(PAGE[0] - x0, y);
+  }
+  if (o.paper === 'dotted') for (let y = g.top + g.L; y <= g.bottom; y += g.L) for (let x = 10 * MM; x <= PAGE[0] - 10 * MM; x += g.grid) { ctx.moveTo(x, y); ctx.lineTo(x + 0.01, y); } // round dots on the baselines
   if (o.paper === 'squared') {
     for (let y = g.grid; y < PAGE[1] - 1; y += g.grid) { ctx.moveTo(0, y); ctx.lineTo(PAGE[0], y); }
     for (let x = g.grid; x < PAGE[0] - 1; x += g.grid) { ctx.moveTo(x, 0); ctx.lineTo(x, PAGE[1]); }
@@ -62,7 +87,7 @@ function strokePath(ctx, s) { // smooth curve through the pen points
 // Turns text into pages of pen strokes (in PDF points). Same seed + same text = same result, so preview and PDF match.
 export function layout(text, glyphs, o, seed) {
   const R = rng(seed), J = a => (R() * 2 - 1) * a, g = geometry(o), missing = new Set();
-  const find = ch => [ch, ch.toLowerCase(), ch.toUpperCase()].map(c => glyphs[c]).find(v => v?.length);
+  const find = ch => [ch, ch.toLowerCase(), ch.toUpperCase()].find(c => glyphs[c]?.length);
   const pages = []; let page, base, x;
   const newLine = () => {
     base = page ? base + g.L : Infinity;
@@ -72,9 +97,9 @@ export function layout(text, glyphs, o, seed) {
   const word = w => { // builds one word at x=0 on baseline 0
     const out = []; let wx = 0, prev = null;
     for (const ch of w) {
-      const v = find(ch);
-      if (!v) { missing.add(ch); wx += g.xh * 0.6; prev = null; continue; }
-      const gl = v[Math.floor(R() * v.length)], k = g.xh * (1 + J(0.05)), sh = J(0.06), dy = J(0.05) * g.xh;
+      const key = find(ch);
+      if (!key) { missing.add(ch); wx += g.xh * 0.6; prev = null; continue; }
+      const v = glyphs[key], gl = fit(v[Math.floor(R() * v.length)], key), k = g.xh * (1 + J(0.05)), sh = J(0.06), dy = J(0.05) * g.xh;
       const strokes = gl.s.map(s => s.map((n, i) => i % 2 ? n * k + dy : wx + (n - s[i + 1] * sh) * k));
       const entry = strokes.map(s => [s[0], s[1]]).filter(p => p[1] > -1.3 * g.xh).sort((a, b) => a[0] - b[0])[0];
       if (o.connect && prev && LOWER.test(ch) && entry && Math.hypot(entry[0] - prev[0], entry[1] - prev[1]) < 1.3 * g.xh) {
@@ -110,7 +135,7 @@ function drawPage(cv, pg, o) {
   const k = cv.width / PAGE[0], ctx = cv.getContext('2d');
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PAGE[0], PAGE[1]);
-  ctx.beginPath(); paper(ctx, o); ctx.strokeStyle = o.paper === 'lined' ? '#9fb3d6' : '#c5cfe0'; ctx.lineWidth = o.paper === 'lined' ? 0.5 : 0.3; ctx.stroke();
+  ctx.beginPath(); paper(ctx, o); const [pc, pw] = LOOK[o.paper]; ctx.strokeStyle = `rgb(${pc.map(c => c * 255)})`; ctx.lineWidth = pw; ctx.lineCap = 'round'; ctx.stroke();
   ctx.beginPath(); pg.strokes.forEach(s => strokePath(ctx, s));
   ctx.strokeStyle = `rgb(${INK[o.ink].map(c => c * 255)})`; ctx.lineWidth = penWidth(o); ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke();
 }
@@ -135,7 +160,7 @@ export async function makePdf(pages, o) {
   obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + 2 * i} 0 R`).join(' ')}] /Count ${pages.length} >>`);
   for (const [i, pg] of pages.entries()) {
     const ops = [], ctx = pdfCtx(ops);
-    ops.push(o.paper === 'lined' ? '0.62 0.7 0.84 RG 0.5 w' : '0.77 0.81 0.88 RG 0.3 w'); paper(ctx, o); ops.push('S');
+    const [pc, pw] = LOOK[o.paper]; ops.push(`${pc.join(' ')} RG ${pw} w 1 J`); paper(ctx, o); ops.push('S');
     ops.push(`${INK[o.ink].join(' ')} RG ${f(penWidth(o))} w 1 J 1 j`); pg.strokes.forEach(s => strokePath(ctx, s)); ops.push('S');
     const data = await deflate(ops.join('\n'));
     obj(3 + 2 * i, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PAGE[0])} ${f(PAGE[1])}] /Contents ${4 + 2 * i} 0 R >>`);
@@ -159,15 +184,19 @@ function teach(el, glyphs) {
   let ch = load('hwChar', 'a'), strokes = [], cur = null, penSeen = false;
   el.innerHTML = `<div class="hwsplit"><div class="hwchars card" id="hwchars"></div><div class="hwmain">
     <div class="xbar" style="width:100%"><b id="hwwhat" class="grow"></b><button id="hwclr">Clear</button><button id="hwsave" class="primary">Save</button><button id="hwnext">Next ▶</button></div>
-    <canvas id="hwpad"></canvas><div class="muted" style="text-align:center">Write the letter so it sits on the thick line. Small letters reach the middle line, tall ones the top line, tails go below. Save it 3–5 times, a little different each time.</div>
+    <canvas id="hwpad"></canvas><div class="muted" id="hwtip" style="text-align:center"></div>
     <div class="hwvars" id="hwvars"></div></div></div>`;
-  const pad = el.querySelector('#hwpad'), X0 = -0.3, Y0 = -2.5, W = 4.5, H = 4; // pad shows x -0.3..4.2, y -2.5..1.5
+  const pad = el.querySelector('#hwpad'), X0 = -0.3, Y0 = -2.8, W = 4.5, H = 4.3; // pad shows x -0.3..4.2, y -2.8..1.5
   const chars = () => {
     el.querySelector('#hwchars').innerHTML = CHARS.map(c => { const n = glyphs[c]?.length || 0; return `<button data-c="${esc(c)}" class="${c === ch ? 'on' : ''} ${n >= 3 ? 'ok' : ''}">${esc(c)}${n ? `<i>${n}</i>` : ''}</button>`; }).join('');
     el.querySelector('#hwwhat').textContent = `Write: ${ch}   (${glyphs[ch]?.length || 0} saved)`;
-    el.querySelector('#hwvars').innerHTML = (glyphs[ch] || []).map((_, i) => `<span><canvas width="144" height="128"></canvas><b data-del="${i}">×</b></span>`).join('');
+    const b = bandOf(ch);
+    el.querySelector('#hwtip').textContent = !b ? 'Punctuation: keep it small, it is not resized.' : b[1] === 1 ? 'Goes below the baseline: fill the shaded box, from the middle line to the bottom line.'
+      : b[0] === -1 ? 'Small letter: fill the shaded box, from the baseline up to the middle line.' : b[0] === -2.5 ? 'Capital: fill the shaded box up to the top of the pad.'
+      : 'Tall letter or digit: fill the shaded box, from the baseline up to the top line.';
+    el.querySelector('#hwvars').innerHTML = (glyphs[ch] || []).map((_, i) => `<span><canvas width="144" height="138"></canvas><b data-del="${i}">×</b></span>`).join('');
     el.querySelectorAll('#hwvars canvas').forEach((cv, i) => { // preview, same scale as the pad
-      const c = cv.getContext('2d'), gl = glyphs[ch][i], k = cv.width / W;
+      const c = cv.getContext('2d'), gl = fit(glyphs[ch][i], ch), k = cv.width / W;
       c.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k); c.strokeStyle = '#ccc'; c.lineWidth = 0.02; c.beginPath(); c.moveTo(X0, 0); c.lineTo(X0 + W, 0); c.stroke();
       c.beginPath(); gl.s.forEach(s => strokePath(c, s)); c.strokeStyle = '#1a3380'; c.lineWidth = 0.09; c.lineCap = c.lineJoin = 'round'; c.stroke();
     });
@@ -178,7 +207,8 @@ function teach(el, glyphs) {
     const k = pad.width / W, c = pad.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pad.width, pad.height);
     c.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k);
-    for (const [y, w, dash] of [[-2, 0.01, 1], [-1, 0.012, 1], [0, 0.03, 0], [1, 0.01, 1]]) {
+    const b = bandOf(ch); if (b) { c.fillStyle = '#e3ecfb'; c.fillRect(X0, b[0], W, b[1] - b[0]); }
+    for (const [y, w, dash] of [[-2.5, 0.01, 1], [-2, 0.01, 1], [-1, 0.012, 1], [0, 0.03, 0], [1, 0.01, 1]]) {
       c.beginPath(); c.setLineDash(dash ? [0.08, 0.08] : []); c.moveTo(X0, y); c.lineTo(X0 + W, y); c.strokeStyle = y ? '#9fb3d6' : '#5c7cb8'; c.lineWidth = w; c.stroke();
     }
     c.setLineDash([]); c.beginPath(); [...strokes, ...(cur ? [cur] : [])].forEach(s => strokePath(c, s));
@@ -217,7 +247,7 @@ function teach(el, glyphs) {
 
 function write(el, glyphs) {
   const o = { paper: 'lined', size: 1, connect: true, ink: 'blue', seed: 1, ...load('hwOpt', {}) };
-  el.innerHTML = `<div class="xbar">${seg('hwpaper', [['lined', 'Lined'], ['squared', 'Squared'], ['blank', 'Blank']], o.paper)}
+  el.innerHTML = `<div class="xbar">${seg('hwpaper', [['lined', 'Lined'], ['wide', 'Lined, edge to edge'], ['dotted', 'Dotted'], ['squared', 'Squared'], ['blank', 'Blank']], o.paper)}
       ${seg('hwsize', [[0, 'Small'], [1, 'Medium'], [2, 'Large']], o.size)}${seg('hwink', [['blue', 'Blue'], ['black', 'Black']], o.ink)}
       <label><input type="checkbox" id="hwcon" ${o.connect ? 'checked' : ''}> Connect letters</label><span class="grow"></span>
       <button id="hwshuf">🔀 New variation</button><button id="hwpdf" class="primary">📄 Make PDF</button></div>
