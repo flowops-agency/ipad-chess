@@ -329,6 +329,10 @@ const engine = (() => {
 // white-POV centipawns from an engine line scored for the side to move
 const whiteCp = (line, turn) => { const s = line.mate !== undefined ? (line.mate > 0 ? 10000 - line.mate : -10000 - line.mate) : line.cp; return turn === 'w' ? s : -s; };
 const winPct = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
+// Analysis depth: the live check searches deeper; the full review a bit less so it does not take minutes.
+const CHECK_DEPTH = 16, REVIEW_DEPTH = 14;
+// Move labels on chess.com's scale: win-% lost (chess.com: inaccuracy 0.05–0.10, mistake 0.10–0.20, blunder 0.20+ expected points)
+const verdict = (drop, isBest) => isBest ? 'best' : drop >= 20 ? 'blunder' : drop >= 10 ? 'mistake' : drop >= 5 ? 'inaccuracy' : 'good';
 const fmtEval = cp => Math.abs(cp) > 9000 ? `${cp > 0 ? '' : '-'}M${10000 - Math.abs(cp)}` : (cp > 0 ? '+' : '') + (cp / 100).toFixed(2);
 
 // ---------- board view (tap-tap and drag & drop) ----------
@@ -465,8 +469,10 @@ class Board {
 // level -> engine settings; levels 1-2 also play random moves sometimes so beginners can win. Elo values are rough labels.
 const BOTS = [null, ['Pip', 400], ['Rosa', 600], ['Theo', 800], ['Mia', 1000], ['Bruno', 1200], ['Clara', 1400], ['Viktor', 1600], ['Nadia', 1800], ['Aurora', 2000], ['Stockfish', 2400]];
 const botName = l => `${BOTS[l][0]} (~${BOTS[l][1]})`;
-const LEVELS = [null, { skill: 0, depth: 1, rand: .4 }, { skill: 0, depth: 2, rand: .15 }, { skill: 2, depth: 4 }, { skill: 4, depth: 6 },
-  { skill: 6, depth: 8 }, { skill: 9, movetime: 300 }, { skill: 12, movetime: 500 }, { skill: 15, movetime: 800 }, { skill: 18, movetime: 1000 }, { skill: 20, movetime: 1500 }];
+// Bots: Stockfish ranks its best few moves; the bot picks one, favouring the best. temp = centipawns a move may lose before it gets unlikely (none = always the best).
+const LEVELS = [null, { depth: 2, multipv: 5, temp: 200 }, { depth: 3, multipv: 4, temp: 150 }, { depth: 4, multipv: 4, temp: 110 }, { depth: 5, multipv: 3, temp: 80 },
+  { depth: 6, multipv: 3, temp: 55 }, { depth: 7, multipv: 3, temp: 40 }, { depth: 8, multipv: 3, temp: 28 }, { depth: 10, multipv: 2, temp: 15 },
+  { depth: 12, multipv: 2, temp: 8 }, { movetime: 1500, multipv: 1 }];
 let OPENINGS = {};
 fetch('openings.json').then(r => r.json()).then(o => { OPENINGS = o; renderPlay(); });
 
@@ -548,13 +554,20 @@ function afterChange() {
   if (G.mode === 'bot' && !G.result && game.turn() === G.bot && view === null && !thinking) botMove();
   if (G.mode === 'analysis') liveAnalysis();
 }
+const stmCp = l => l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp; // score from the side to move
+async function botChoose(fen, L) {
+  const { best, lines } = await engine.search(fen, L), ok = lines.filter(Boolean);
+  if (!L.temp || ok.length < 2) return best;
+  const s = ok.map(stmCp), top = Math.max(...s), w = s.map(v => Math.exp((v - top) / L.temp));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
+  while (i < w.length - 1 && (r -= w[i]) > 0) i++;
+  return ok[i].pv[0];
+}
 async function botMove() {
   const token = ++botToken, L = LEVELS[G.level], fen = game.fen();
   thinking = true; renderPlay();
   const started = Date.now();
-  let uci;
-  if (L.rand && Math.random() < L.rand) { const ms = game.moves({ verbose: true }); uci = ms[Math.floor(Math.random() * ms.length)].lan; }
-  else uci = (await engine.search(fen, L)).best;
+  const uci = await botChoose(fen, L);
   await sleep(Math.max(0, 450 - (Date.now() - started)));
   if (token !== botToken) return; // game changed meanwhile (undo / new game)
   thinking = false;
@@ -624,13 +637,13 @@ async function review() {
     $('status').textContent = `Reviewing… ${i}/${hist.length}`;
     if (c.isCheckmate()) { evals.push(c.turn() === 'w' ? -10000 : 10000); best.push(null); }
     else if (c.isGameOver()) { evals.push(0); best.push(null); }
-    else { const r = await engine.search(c.fen(), { depth: 11 }); evals.push(whiteCp(r.lines[0], c.turn())); best.push(r.best); }
+    else { const r = await engine.search(c.fen(), { depth: REVIEW_DEPTH }); evals.push(whiteCp(r.lines[0], c.turn())); best.push(r.best); }
     if (game.history().join(' ') !== key) { reviewing = false; renderPlay(); return; } // game changed meanwhile
     if (i < hist.length) c.move(hist[i].san);
   }
   const marks = hist.map((m, i) => {
     const sign = m.color === 'w' ? 1 : -1, drop = Math.max(0, winPct(sign * evals[i]) - winPct(sign * evals[i + 1]));
-    return { drop, q: m.lan === best[i] ? 'best' : drop >= 30 ? 'blunder' : drop >= 20 ? 'mistake' : drop >= 10 ? 'inaccuracy' : '' };
+    return { drop, q: verdict(drop, m.lan === best[i]) };
   });
   G.review = { key, evals, best, marks };
   reviewing = false; save();
@@ -657,7 +670,7 @@ function chkEval(fen) { // engine's best move and score for the side to move (ca
       const c = new Chess(fen);
       if (c.isCheckmate()) return { best: null, cp: -10000 };
       if (c.isGameOver()) return { best: null, cp: 0 };
-      const { best, lines } = await engine.search(fen, { depth: 11 }), w = whiteCp(lines[0], c.turn());
+      const { best, lines } = await engine.search(fen, { depth: CHECK_DEPTH }), w = whiteCp(lines[0], c.turn());
       return { best, cp: c.turn() === 'w' ? w : -w };
     })());
   }
@@ -672,12 +685,12 @@ async function judge(fenBefore, fenAfter, san, lan, ply) {
   const pre = await chkEval(fenBefore), post = await chkEval(fenAfter);
   if (G !== g || game.history().slice(0, ply).join(' ') !== key) return; // undone or new game meanwhile
   const drop = Math.max(0, winPct(pre.cp) - winPct(-post.cp)); // mover's view: chances lost
-  const q = lan === pre.best ? 'best' : drop >= 30 ? 'blunder' : drop >= 20 ? 'mistake' : drop >= 10 ? 'inaccuracy' : 'good';
+  const q = verdict(drop, lan === pre.best);
   G.chk ??= {};
   G.chk[ply] = { q, san, best: pre.best && q !== 'best' ? new Chess(fenBefore).move(uciMove(pre.best)).san : null };
   save(); renderPlay();
 }
-const QTEXT = { blunder: 'a blunder', mistake: 'a mistake', inaccuracy: 'an inaccuracy', best: 'the best move', '': 'a good move' };
+const QTEXT = { blunder: 'a blunder', mistake: 'a mistake', inaccuracy: 'an inaccuracy', best: 'the best move', good: 'a good move', '': 'a good move' };
 
 function boardAtView() {
   if (view === null) return game;
@@ -1249,7 +1262,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.ready.then(check);
 } else $('offline').textContent = '';
 
-window.__test = { engine, get game() { return game; }, get G() { return G; }, newGame, P, findPuzzle, review };
+window.__test = { engine, get game() { return game; }, get G() { return G; }, newGame, P, findPuzzle, review, botChoose, verdict, CHECK_DEPTH, LEVELS };
 </script>
 </body>
 </html>
