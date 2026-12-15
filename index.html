@@ -337,6 +337,7 @@ class Board {
     Object.assign(this, { wrap, canPick, onMove, premove, onTap, orient: 'w', sel: null, marks: {}, prevFen: null, dragged: false, shapes: [], drawMode: false });
     this.el = document.createElement('div'); this.el.className = 'board'; wrap.prepend(this.el);
     this.el.addEventListener('pointerdown', e => this.down(e));
+    this.el.addEventListener('contextmenu', e => e.preventDefault()); // right mouse button draws on the PC instead
   }
   // marks: last [from,to], arrows [[uci,color]], hint square; anim: slide the last move if the position just changed
   set(chess, { orient = this.orient, last, arrows = [], hint, anim, pre, badge } = {}) {
@@ -432,7 +433,9 @@ class Board {
   async down(e) {
     const sq = this.sqAt(e.clientX, e.clientY);
     if (!sq) return;
+    if (e.button === 2) return this.drawDown(sq); // PC: right button = arrow (drag) or circle (click)
     if (this.drawMode) return this.drawDown(sq);
+    if (this.shapes.length) { this.shapes = []; this.render(); } // a normal click clears your drawings
     this.onTap?.(sq);
     if (this.sel && this.sel !== sq && await this.tryMove(this.sel, sq, false)) return;
     if (!this.canPick(sq)) { this.sel = null; this.render(); return; }
