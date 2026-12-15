@@ -80,7 +80,11 @@ nav button.on { color:var(--text); background:var(--panel); }
 .moves .n { color:var(--muted); }
 .moves .m.cur { background:var(--accent); color:#fff; }
 .q { font-style:normal; font-weight:700; margin-left:3px; }
-.q.blunder { color:#e53935; } .q.mistake { color:#fb8c00; } .q.inaccuracy { color:#d4b106; } .q.best { color:#2e7d32; }
+.q.blunder { color:#e53935; } .q.mistake { color:#fb8c00; } .q.inaccuracy { color:#d4b106; } .q.best { color:#2e7d32; } .q.good { color:#43a047; }
+.qb { position:absolute; top:4%; right:4%; width:46%; aspect-ratio:1; border-radius:50%; z-index:4; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; color:#fff; box-shadow:0 1px 3px #0007; pointer-events:none; line-height:1; }
+@media (min-width:700px) { .qb { font-size:17px; } }
+.qb.best { background:#2e7d32; } .qb.good { background:#43a047; } .qb.inaccuracy { background:#f9a825; color:#222; } .qb.mistake { background:#fb8c00; } .qb.blunder { background:#e53935; }
+.chk { font-weight:600; min-height:22px; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
 .muted { color:var(--muted); font-size:14px; }
 .lines div { font-size:14px; padding:2px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
@@ -134,6 +138,7 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
     <div class="clock" id="clockTop"><span class="who"></span><span class="cap"></span><b></b></div>
     <div class="status" id="status"></div>
     <div class="opening" id="opening"></div>
+    <div class="chk" id="chk"></div>
     <div class="row">
       <button class="primary" id="btnNew">New</button>
       <button id="btnUndo">Undo</button>
@@ -190,6 +195,7 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
     <label class="opt">Show legal moves <input type="checkbox" id="sDots"></label>
     <label class="opt">Animate moves <input type="checkbox" id="sAnim"></label>
     <label class="opt">Premoves (move while the computer thinks) <input type="checkbox" id="sPremove"></label>
+    <label class="opt">Move check: ✓ good, ?! ? ?? after each of my moves <input type="checkbox" id="sCheck"></label>
     <label class="opt">Flip board each turn (vs. friend) <input type="checkbox" id="sAutoFlip"></label>
     <label class="opt">Chess clock for new games
       <select id="sClock"><option value="">Off</option><option value="1+0">1 + 0</option><option value="3+2">3 + 2</option><option value="5+0">5 + 0</option><option value="10+0">10 + 0</option><option value="15+10">15 + 10</option><option value="custom">Custom</option></select></label>
@@ -240,7 +246,7 @@ const pieceSrc = (c, t) => `pieces/${S.pieces ? S.pieces + '/' : ''}${c}${t.toUp
 const esc = s => String(s).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 // ---------- settings ----------
-const S = Object.assign({ theme: '', pieces: '', premove: true, dark: 'auto', sound: true, dots: true, anim: true, autoFlip: false, clock: '', min: 10, inc: 5, level: 3, color: 'w', mode: 'bot' }, load('settings', {}));
+const S = Object.assign({ theme: '', pieces: '', premove: true, check: false, dark: 'auto', sound: true, dots: true, anim: true, autoFlip: false, clock: '', min: 10, inc: 5, level: 3, color: 'w', mode: 'bot' }, load('settings', {}));
 function applySettings() {
   const dark = S.dark === 'on' || (S.dark === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.body.className = [S.theme, dark ? 'dark' : ''].join(' ');
@@ -259,7 +265,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appl
 for (const [id, key] of [['sTheme', 'theme'], ['sDark', 'dark'], ['sPieces', 'pieces'], ['sClock', 'clock'], ['sMin', 'min'], ['sInc', 'inc']]) {
   $(id).value = S[key]; $(id).onchange = e => { S[key] = e.target.value; applySettings(); renderPlay(); };
 }
-for (const [id, key] of [['sSound', 'sound'], ['sDots', 'dots'], ['sAnim', 'anim'], ['sPremove', 'premove'], ['sAutoFlip', 'autoFlip']]) {
+for (const [id, key] of [['sSound', 'sound'], ['sDots', 'dots'], ['sAnim', 'anim'], ['sPremove', 'premove'], ['sCheck', 'check'], ['sAutoFlip', 'autoFlip']]) {
   $(id).checked = S[key]; $(id).onchange = e => { S[key] = e.target.checked; applySettings(); renderPlay(); };
 }
 applySettings();
@@ -333,8 +339,8 @@ class Board {
     this.el.addEventListener('pointerdown', e => this.down(e));
   }
   // marks: last [from,to], arrows [[uci,color]], hint square; anim: slide the last move if the position just changed
-  set(chess, { orient = this.orient, last, arrows = [], hint, anim, pre } = {}) {
-    Object.assign(this, { chess, orient, marks: { last, arrows, hint, pre } });
+  set(chess, { orient = this.orient, last, arrows = [], hint, anim, pre, badge } = {}) {
+    Object.assign(this, { chess, orient, marks: { last, arrows, hint, pre, badge } });
     if (this.sel && !this.canPick(this.sel)) this.sel = null;
     const fen = chess.fen(), slide = anim && S.anim && last && !this.dragged && this.prevFen && fen !== this.prevFen;
     if (fen !== this.prevFen) this.shapes = []; // your arrows/circles belong to one position
@@ -370,7 +376,8 @@ class Board {
       const f = orient === 'w' ? c : 7 - c, r = orient === 'w' ? 8 - row : row + 1, sq = files[f] + r, p = chess.get(sq);
       const cls = ['sq', (f + r) % 2 ? 'd' : '', marks.last?.includes(sq) ? 'last' : '', sq === sel ? 'sel' : '', sq === marks.hint ? 'hint' : '', marks.pre?.includes(sq) ? 'pre' : '',
         sq === checkSq ? 'check' : '', tg.some(m => m.to === sq) ? 'dot' + (p ? ' cap' : '') : ''].join(' ');
-      html += `<div class="${cls}" data-sq="${sq}">${p ? `<img src="${pieceSrc(p.color, p.type)}">` : ''}` +
+      const badge = marks.badge?.sq === sq ? `<span class="qb ${marks.badge.q}">${marks.badge.text}</span>` : '';
+      html += `<div class="${cls}" data-sq="${sq}">${p ? `<img src="${pieceSrc(p.color, p.type)}">` : ''}${badge}` +
         (row === 7 ? `<span class="coord f">${files[f]}</span>` : '') + (c === 0 ? `<span class="coord r">${r}</span>` : '') + '</div>';
     }
     this.el.innerHTML = html;
@@ -481,7 +488,7 @@ const fromStart = () => new Chess(G.startFen || undefined);
 function newGame(opts) {
   const clock = opts.mode === 'analysis' ? null : clockSetting();
   G = { mode: opts.mode, bot: opts.mode === 'bot' ? other(opts.color) : null, level: opts.level, orient: opts.mode === 'bot' ? opts.color : 'w',
-    clock, times: clock ? [clock.base, clock.base] : null, result: null, pgn: '', startFen: opts.fen || null, review: null };
+    clock, times: clock ? [clock.base, clock.base] : null, result: null, pgn: '', startFen: opts.fen || null, review: null, chk: {} };
   game = fromStart(); view = null; hintArrow = null; botToken++; thinking = false; premove = null;
   if (G.mode === 'bot' && opts.fen) G.orient = game.turn() === G.bot ? other(G.bot) : game.turn();
   game.setHeader('White', G.bot === 'w' ? `${botName(G.level)}` : G.mode === 'analysis' ? 'Analysis' : 'Player');
@@ -515,12 +522,13 @@ function checkResult() {
   else if (game.isDrawByFiftyMoves()) finish({ score: '1/2-1/2', text: 'Draw — 50-move rule' });
 }
 function doMove(m) {
-  const mv = game.move(m);
+  const before = game.fen(), mv = game.move(m);
   if (G.clock && game.history().length > 1) G.times[mv.color === 'w' ? 0 : 1] += G.clock.inc;
   hintArrow = null;
   checkResult();
   if (!G.result) moveSound(mv, game);
   afterChange();
+  if (S.check && G.mode !== 'analysis' && (G.mode !== 'bot' || mv.color !== G.bot)) judge(before, game.fen(), mv.san, mv.lan, game.history().length);
 }
 function userMove(m) {
   if (G.mode === 'analysis' && view !== null) { // branch: drop the moves after the viewed one
@@ -533,6 +541,7 @@ function userMove(m) {
 }
 function afterChange() {
   save(); renderPlay();
+  if (S.check) prepCheck();
   if (G.mode === 'bot' && !G.result && game.turn() === G.bot && view === null && !thinking) botMove();
   if (G.mode === 'analysis') liveAnalysis();
 }
@@ -562,6 +571,7 @@ function undo() {
     if (G.mode === 'bot' && game.turn() === G.bot && game.history().length) game.undo();
   }
   G.result = null; game.removeHeader('Result'); view = null; hintArrow = null;
+  for (const k of Object.keys(G.chk || {})) if (+k > game.history().length) delete G.chk[k];
   save(); renderPlay();
   if (G.mode === 'bot' && game.turn() === G.bot) botMove();
   if (G.mode === 'analysis') liveAnalysis();
@@ -633,6 +643,37 @@ function reviewSummary(rv) {
   return side('w') + '<br>' + side('b');
 }
 const Q = { blunder: '??', mistake: '?', inaccuracy: '?!', best: '★' };
+// Move check (Settings): after each human move, compare the engine's view before and after it, with the same thresholds as review
+const QS = { best: '★', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
+const QLABEL = { best: 'Best move', good: 'Good move', inaccuracy: 'slightly worse', mistake: 'a mistake', blunder: 'a blunder' };
+const chkCache = new Map();
+function chkEval(fen) { // engine's best move and score for the side to move (cached per position)
+  if (!chkCache.has(fen)) {
+    if (chkCache.size > 80) chkCache.delete(chkCache.keys().next().value);
+    chkCache.set(fen, (async () => {
+      const c = new Chess(fen);
+      if (c.isCheckmate()) return { best: null, cp: -10000 };
+      if (c.isGameOver()) return { best: null, cp: 0 };
+      const { best, lines } = await engine.search(fen, { depth: 11 }), w = whiteCp(lines[0], c.turn());
+      return { best, cp: c.turn() === 'w' ? w : -w };
+    })());
+  }
+  return chkCache.get(fen);
+}
+function prepCheck() { // you are about to move: start the engine on your position now
+  if (G.mode === 'analysis' || G.result || view !== null || reviewing || (G.mode === 'bot' && game.turn() === G.bot)) return;
+  chkEval(game.fen()).catch(() => {});
+}
+async function judge(fenBefore, fenAfter, san, lan, ply) {
+  const g = G, key = game.history().slice(0, ply).join(' ');
+  const pre = await chkEval(fenBefore), post = await chkEval(fenAfter);
+  if (G !== g || game.history().slice(0, ply).join(' ') !== key) return; // undone or new game meanwhile
+  const drop = Math.max(0, winPct(pre.cp) - winPct(-post.cp)); // mover's view: chances lost
+  const q = lan === pre.best ? 'best' : drop >= 30 ? 'blunder' : drop >= 20 ? 'mistake' : drop >= 10 ? 'inaccuracy' : 'good';
+  G.chk ??= {};
+  G.chk[ply] = { q, san, best: pre.best && q !== 'best' ? new Chess(fenBefore).move(uciMove(pre.best)).san : null };
+  save(); renderPlay();
+}
 const QTEXT = { blunder: 'a blunder', mistake: 'a mistake', inaccuracy: 'an inaccuracy', best: 'the best move', '': 'a good move' };
 
 function boardAtView() {
@@ -671,7 +712,10 @@ function renderPlay() {
   if (view === null && hintArrow) arrows.push([hintArrow, '#1e88e5']);
   if (G.mode === 'analysis' && live?.fen === b.fen()) { arrows.push([live.lines[0]?.uci, '#1e88e5']); if (showThreat && live.threat) arrows.push([live.threat.uci, '#e53935']); }
   if (rv && ply > 0 && rv.marks[ply - 1].q !== 'best') arrows.push([rv.best[ply - 1], '#2e9d4e']);
-  playBoard.set(b, { orient, last: last && [last.from, last.to], arrows, anim: ply === shownPly + 1, pre: premove && [premove.from, premove.to] });
+  const ck = S.check && G.chk?.[ply];
+  playBoard.set(b, { orient, last: last && [last.from, last.to], arrows, anim: ply === shownPly + 1, pre: premove && [premove.from, premove.to],
+    badge: ck && last && { sq: last.to, q: ck.q, text: QS[ck.q] } });
+  $('chk').innerHTML = ck && !rv ? `<span class="q ${ck.q}">${QS[ck.q]}</span> ${esc(last.san)}: ${QLABEL[ck.q]}${ck.best ? ` — ${esc(ck.best)} was better` : ''}` : '';
   shownPly = ply;
   // eval bar: review or analysis
   const cp = rv ? rv.evals[ply] : G.mode === 'analysis' && live?.fen === b.fen() ? live.lines[0]?.cp : null;
@@ -716,7 +760,8 @@ function renderPlay() {
   }
   // move list
   const all = game.history(), start = G.startFen && new Chess(G.startFen).turn() === 'b' ? 1 : 0, cur = view ?? all.length;
-  const cell = i => i < 0 ? '<span></span>' : `<span class="m${cur === i + 1 ? ' cur' : ''}" data-ply="${i + 1}">${all[i] ?? ''}${rv && Q[rv.marks[i]?.q] ? `<i class="q ${rv.marks[i].q}">${Q[rv.marks[i].q]}</i>` : ''}</span>`;
+  const sign = i => rv ? (Q[rv.marks[i]?.q] ? `<i class="q ${rv.marks[i].q}">${Q[rv.marks[i].q]}</i>` : '') : S.check && G.chk?.[i + 1] ? `<i class="q ${G.chk[i + 1].q}">${QS[G.chk[i + 1].q]}</i>` : '';
+  const cell = i => i < 0 ? '<span></span>' : `<span class="m${cur === i + 1 ? ' cur' : ''}" data-ply="${i + 1}">${all[i] ?? ''}${sign(i)}</span>`;
   let h = '';
   for (let i = -start; i < all.length; i += 2) h += `<span class="n">${(i + start) / 2 + 1}.</span>${cell(i)}${cell(i + 1)}`;
   const ml = $('moves'); ml.innerHTML = h;
