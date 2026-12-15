@@ -773,7 +773,8 @@ function renderPlay() {
   $('btnUndo').disabled = (!all.length && !thinking) || reviewing;
   $('btnHint').disabled = !!G.result || thinking || view !== null || G.mode === 'analysis';
   $('btnReview').disabled = !all.length || reviewing || !!rv;
-  $('btnAnalyze').disabled = G.mode === 'analysis';
+  $('btnAnalyze').disabled = G.mode === 'analysis' && !G.back;
+  $('btnAnalyze').textContent = G.mode === 'analysis' && G.back ? '← Back to game' : 'Analyze';
   $('btnResign').disabled = !!G.result || G.mode === 'analysis' || reviewing;
   $('btnOfferDraw').disabled = !!G.result || G.mode === 'analysis' || reviewing || thinking;
 }
@@ -795,9 +796,11 @@ $('btnUndo').onclick = undo;
 $('lines').onclick = e => { if (e.target.id === 'thrBtn') { showThreat = !showThreat; live = null; renderPlay(); liveAnalysis(); } };
 $('btnHint').onclick = hint;
 $('btnReview').onclick = review;
-$('btnAnalyze').onclick = () => { // continue this game as a free analysis board
+$('btnAnalyze').onclick = () => { // analysis board from this game; the button then returns to the game
+  if (G.back) return restore(structuredClone(G.back));
+  save(); const back = structuredClone(G);
   botToken++; thinking = false;
-  Object.assign(G, { mode: 'analysis', bot: null, clock: null, times: null, result: null }); game.removeHeader('Result');
+  Object.assign(G, { mode: 'analysis', bot: null, clock: null, times: null, result: null, back }); game.removeHeader('Result');
   afterChange();
 };
 $('btnFlip').onclick = () => { G.orient = other(G.orient); save(); renderPlay(); };
