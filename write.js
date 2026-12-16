@@ -35,6 +35,17 @@ const seg = (id, opts, cur) => `<span class="seg" id="${id}" style="margin:0">${
 // Glyph = { w: width, s: [[x,y,x,y,...], ...] }. All saved letters: load('hw') = { char: [glyph, ...] }.
 const CHARS = [...'abcdefghijklmnopqrstuvwxyzäöüß', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ', ...'0123456789', ...'.,:;!?-\'"„“()/+=%&€@'];
 const LOWER = /^[a-zäöüß]$/;
+// Built-in shapes for numbers and a few marks, used until you teach your own. Same units as taught letters.
+const arc = (cx, cy, rx, ry, a, b) => Array.from({ length: 13 }, (_, i) => { const t = (a + (b - a) * i / 12) * Math.PI / 180; return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)]; }).flat();
+const BUILTIN = Object.fromEntries(Object.entries({
+  0: [.7, [arc(.35, -1, .35, 1, 0, 360)]], 1: [.4, [[.1, -1.5, .3, -2, .3, 0]]],
+  2: [.7, [[...arc(.35, -1.5, .33, .5, 180, 360), 0, 0, .7, 0]]], 3: [.7, [[...arc(.33, -1.5, .33, .5, 200, 450), ...arc(.35, -.5, .35, .5, 270, 510)]]],
+  4: [.7, [[.55, 0, .55, -2, 0, -.6, .7, -.6]]], 5: [.7, [[.65, -2, .08, -2, .04, -1.1, ...arc(.35, -.5, .36, .5, -120, 90)]]],
+  6: [.7, [[.6, -1.8, .3, -2, .05, -1.3, ...arc(.35, -.5, .33, .5, 180, 540)]]], 7: [.7, [[.05, -2, .7, -2, .25, 0]]],
+  8: [.7, [arc(.35, -1.5, .3, .5, 0, 360), arc(.35, -.5, .35, .5, 0, 360)]], 9: [.7, [[...arc(.35, -1.5, .33, .5, 0, 360), .62, -.9, .5, -.2, .15, 0]]],
+  '-': [.55, [[.05, -.5, .5, -.5]]], '.': [.2, [[.1, -.05]]], ',': [.2, [[.1, -.1, .05, .2]]], ':': [.2, [[.1, -.8], [.1, -.1]]],
+  '(': [.4, [arc(.35, -.5, .35, 1.5, 90, 270)]], ')': [.4, [arc(.05, -.5, .35, 1.5, -90, 90)]],
+}).map(([c, [w, s]]) => [c, [{ w, s }]]));
 const MM = 72 / 25.4, PAGE = [210 * MM, 297 * MM]; // A4 in PDF points
 export const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -47,7 +58,8 @@ export function bandOf(ch) {
   if (/^[aceimnorsuvwxzäöü]$/.test(ch)) return [-1, 0];
   if (/^[A-ZÄÖÜ]$/.test(ch)) return [-2.5, 0];
   if (/^[0-9]$/.test(ch)) return [-2, 0];
-  return null; // punctuation keeps the size you drew
+  if ('()'.includes(ch)) return [-2, 1]; // brackets reach from the top line to below the baseline
+  return null; // other punctuation keeps the size you drew
 }
 // Stretches a taught letter into its box. Dots above the x-height (i, j, ä, ö, ü) are not counted, so they do not shrink the letter.
 export function fit(gl, ch) {
@@ -62,7 +74,7 @@ export function fit(gl, ch) {
 }
 export function geometry(o) {
   const xh = [2, 2.5, 3][o.size] * MM, grid = 5 * MM;
-  const L = o.paper === 'squared' ? (o.size === 0 ? grid : 2 * grid) : xh * 3.4;
+  const L = o.paper === 'squared' ? (o.size === 0 ? grid : 2 * grid) : xh * 3.4 * (o.lg ?? 1);
   return { xh, L, grid, left: 20 * MM, right: PAGE[0] - 15 * MM, top: 25 * MM, bottom: PAGE[1] - 15 * MM };
 }
 const LOOK = { lined: [[.62, .7, .84], .5], wide: [[.62, .7, .84], .5], dotted: [[.5, .57, .7], 1.6], squared: [[.77, .81, .88], .3], blank: [[.77, .81, .88], .3] }; // paper colour (0–1) and line width
@@ -86,8 +98,10 @@ function strokePath(ctx, s) { // smooth curve through the pen points
 
 // Turns text into pages of pen strokes (in PDF points). Same seed + same text = same result, so preview and PDF match.
 export function layout(text, glyphs, o, seed) {
-  const R = rng(seed), J = a => (R() * 2 - 1) * a, g = geometry(o), missing = new Set();
-  const find = ch => [ch, ch.toLowerCase(), ch.toUpperCase()].find(c => glyphs[c]?.length);
+  const R = rng(seed), J = a => (R() * 2 - 1) * a, g = geometry(o), missing = new Set(), look = {};
+  const LS = o.ls ?? .2, WS = o.ws ?? .75; // gaps between letters and words, in x-heights
+  const G = { ...glyphs }; for (const c in BUILTIN) if (!G[c]?.length) G[c] = BUILTIN[c];
+  const find = ch => [ch, ch.toLowerCase(), ch.toUpperCase()].find(c => G[c]?.length);
   const pages = []; let page, base, x;
   const newLine = () => {
     base = page ? base + g.L : Infinity;
@@ -99,7 +113,8 @@ export function layout(text, glyphs, o, seed) {
     for (const ch of w) {
       const key = find(ch);
       if (!key) { missing.add(ch); wx += g.xh * 0.6; prev = null; continue; }
-      const v = glyphs[key], gl = fit(v[Math.floor(R() * v.length)], key), k = g.xh * (1 + J(0.05)), sh = J(0.06), dy = J(0.05) * g.xh;
+      if (!look[key]) { const v = G[key]; look[key] = { gl: fit(v[Math.floor(R() * v.length)], key), k: g.xh * (1 + J(0.05)), sh: J(0.06), dy: J(0.05) * g.xh }; } // one look per letter, so repeated letters match
+      const { gl, k, sh, dy } = look[key];
       const strokes = gl.s.map(s => s.map((n, i) => i % 2 ? n * k + dy : wx + (n - s[i + 1] * sh) * k));
       const entry = strokes.map(s => [s[0], s[1]]).filter(p => p[1] > -1.3 * g.xh).sort((a, b) => a[0] - b[0])[0];
       if (o.connect && prev && LOWER.test(ch) && entry && Math.hypot(entry[0] - prev[0], entry[1] - prev[1]) < 1.3 * g.xh) {
@@ -110,7 +125,7 @@ export function layout(text, glyphs, o, seed) {
       out.push(...strokes);
       const ends = strokes.map(s => [s[s.length - 2], s[s.length - 1]]).filter(p => p[1] > -1.3 * g.xh).sort((a, b) => b[0] - a[0]);
       prev = LOWER.test(ch) ? ends[0] : null;
-      wx += gl.w * k + g.xh * (0.2 + J(0.06));
+      wx += gl.w * k + g.xh * LS;
     }
     return { strokes: out, w: wx };
   };
@@ -123,7 +138,7 @@ export function layout(text, glyphs, o, seed) {
       if (x + b.w > g.right && x > g.left + g.xh) newLine();
       const y = base + J(0.04) * g.xh, ox = x;
       page.strokes.push(...b.strokes.map(s => s.map((n, i) => i % 2 ? n + y : n + ox)));
-      x += b.w + g.xh * (0.75 + J(0.15));
+      x += b.w + g.xh * WS;
     }
   });
   return { pages, missing: [...missing] };
@@ -246,11 +261,12 @@ function teach(el, glyphs) {
 }
 
 function write(el, glyphs) {
-  const o = { paper: 'lined', size: 1, connect: true, ink: 'blue', seed: 1, ...load('hwOpt', {}) };
+  const o = { paper: 'lined', size: 1, connect: true, ink: 'blue', seed: 1, ls: .2, ws: .75, lg: 1, ...load('hwOpt', {}) };
   el.innerHTML = `<div class="xbar">${seg('hwpaper', [['lined', 'Lined'], ['wide', 'Lined, edge to edge'], ['dotted', 'Dotted'], ['squared', 'Squared'], ['blank', 'Blank']], o.paper)}
       ${seg('hwsize', [[0, 'Small'], [1, 'Medium'], [2, 'Large']], o.size)}${seg('hwink', [['blue', 'Blue'], ['black', 'Black']], o.ink)}
       <label><input type="checkbox" id="hwcon" ${o.connect ? 'checked' : ''}> Connect letters</label><span class="grow"></span>
       <button id="hwshuf">🔀 New variation</button><button id="hwpdf" class="primary">📄 Make PDF</button></div>
+    <div class="xbar"><label>Letter gap <input type="range" id="hwls" min="0" max="0.6" step="0.05" value="${o.ls}"></label><label>Word gap <input type="range" id="hwws" min="0.2" max="1.6" step="0.05" value="${o.ws}"></label><label>Line gap <input type="range" id="hwlg" min="0.8" max="1.6" step="0.05" value="${o.lg}"></label><span class="muted">Line gap: not on squared paper</span></div>
     <textarea id="hwtext" placeholder="Type or paste your text here…"></textarea><div class="muted" id="hwmiss"></div><div id="hwprev"></div>`;
   const ta = el.querySelector('#hwtext'); ta.value = load('hwText', '');
   let t, res;
@@ -267,6 +283,7 @@ function write(el, glyphs) {
     o[key] = num ? +v : v; e.currentTarget.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); render();
   };
   el.querySelector('#hwcon').onchange = e => { o.connect = e.target.checked; render(); };
+  for (const [id, key] of [['#hwls', 'ls'], ['#hwws', 'ws'], ['#hwlg', 'lg']]) el.querySelector(id).oninput = e => { o[key] = +e.target.value; render(); };
   el.querySelector('#hwshuf').onclick = () => { o.seed = Math.floor(Math.random() * 1e9); render(); };
   el.querySelector('#hwpdf').onclick = async () => {
     if (!ta.value.trim()) return alert('Type some text first.');
@@ -285,6 +302,8 @@ const EFFORTS = [['low', 'Low effort'], ['medium', 'Medium effort'], ['high', 'H
 const md = s => esc(s).replace(/```\w*\n?([\s\S]*?)```/g, '<pre>$1</pre>').replace(/`([^`\n]+)`/g, '<code>$1</code>')
   .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/^#{1,6} (.*)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
 export const plain = s => s.replace(/```\w*\n?/g, '').replace(/\*\*|__|`/g, '').replace(/^#{1,6} /gm, '').replace(/^\s*[-*] /gm, '– ');
+// Hides links in an answer: [text](url) keeps the text, bare web addresses go.
+export const unlink = s => s.replace(/\[([^\]]*)\]\((https?:\/\/|www\.)[^)]*\)/g, '$1').replace(/(https?:\/\/|www\.)\S+/g, '');
 const textOf = m => typeof m.content === 'string' ? m.content : m.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
 async function shrink(file) { // big photos → max 1568 px JPEG (what the models use anyway)
   const bmp = await createImageBitmap(file), k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
@@ -300,7 +319,7 @@ export function chat(el) {
   let pics = [], ac = null;
   el.innerHTML = `<div class="xbar"><select id="cmodel">${MODELS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
       <select id="ceff">${EFFORTS.map(([v, l]) => `<option value="${v}">${l}</option>`)}</select>
-      <label><input type="checkbox" id="chw"> ✍ Answer in handwriting</label><span class="grow"></span>
+      <label><input type="checkbox" id="chw"> ✍ Answer in handwriting</label><label><input type="checkbox" id="cnolk"> No links</label><span class="grow"></span>
       <button id="cset" title="My instructions & password" aria-label="My instructions and password">⋯</button><button id="cnew">New chat</button></div>
     <div class="card chatset" id="csetp" hidden>
       <label><b>My instructions</b> <span class="muted">– the AI reads this before every chat, so you don't have to repeat it. Optional.</span><br>
@@ -311,10 +330,11 @@ export function chat(el) {
     <div class="xbar"><label style="padding:10px 12px;border:1px solid var(--line);border-radius:10px">📎<input type="file" id="cfile" accept="image/*" multiple style="display:none"></label>
       <textarea id="chatin" placeholder="Message…"></textarea><button id="csend" class="primary">Send</button></div>`;
   const $ = q => el.querySelector(q), log = $('#chatlog');
-  $('#cmodel').value = s.model; $('#ceff').value = s.effort; $('#chw').checked = s.hw;
+  $('#cmodel').value = s.model; $('#ceff').value = s.effort; $('#chw').checked = s.hw; $('#cnolk').checked = s.nolink;
   $('#cpw').value = load('chatPw', ''); $('#csys').value = load('chatSys', '');
-  const saveOpt = () => { s.model = $('#cmodel').value; s.effort = $('#ceff').value; s.hw = $('#chw').checked; store('chatOpt', s); };
+  const saveOpt = () => { s.model = $('#cmodel').value; s.effort = $('#ceff').value; s.hw = $('#chw').checked; s.nolink = $('#cnolk').checked; store('chatOpt', s); };
   $('#cmodel').onchange = $('#ceff').onchange = $('#chw').onchange = saveOpt;
+  $('#cnolk').onchange = () => { saveOpt(); paint(); };
   const pwStatus = () => { $('#cpwst').textContent = load('chatPw', '') ? '– saved ✓ (only needed once)' : '– needed once so only you can use the chat'; };
   $('#cpw').oninput = () => { store('chatPw', $('#cpw').value.trim()); pwStatus(); }; // saved while typing, so it can't get lost
   $('#cdone').onclick = () => { $('#csetp').hidden = true; };
@@ -327,11 +347,11 @@ export function chat(el) {
   const paint = () => {
     log.innerHTML = msgs.length ? msgs.map((m, i) => m.role === 'user'
       ? `<div class="msg user">${esc(textOf(m))}${Array.isArray(m.content) && m.content.some(b => b.type === 'image') ? '<br>🖼' : ''}</div>`
-      : `<div class="msg assistant">${md(m.content)}${m.content && !(ac && i === msgs.length - 1) ? `<div class="tools"><button data-hand="${i}">✍ To handwriting</button></div>` : ''}</div>`).join('')
+      : `<div class="msg assistant">${md(s.nolink ? unlink(m.content) : m.content)}${m.content && !(ac && i === msgs.length - 1) ? `<div class="tools"><button data-hand="${i}">✍ To handwriting</button></div>` : ''}</div>`).join('')
       : `<div class="muted" style="margin:auto;text-align:center">${navigator.onLine ? 'Ask anything. Needs internet.' : 'Offline: the chat needs internet.'}</div>`;
     log.scrollTop = log.scrollHeight;
   };
-  log.onclick = e => { const i = e.target.dataset.hand; if (i !== undefined) toHand(msgs[i].content); };
+  log.onclick = e => { const i = e.target.dataset.hand; if (i !== undefined) toHand(s.nolink ? unlink(msgs[i].content) : msgs[i].content); };
   $('#cfile').onchange = async e => {
     for (const f of e.target.files) pics.push(await shrink(f));
     e.target.value = ''; $('#cpics').textContent = pics.length ? `🖼 ${pics.length} photo(s) attached` : '';
@@ -362,7 +382,7 @@ export function chat(el) {
           const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
           if (!line.startsWith('data:')) continue;
           const ev = JSON.parse(line.slice(5));
-          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') { reply.content += ev.delta.text; log.lastElementChild.innerHTML = md(reply.content); log.scrollTop = log.scrollHeight; }
+          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') { reply.content += ev.delta.text; log.lastElementChild.innerHTML = md(s.nolink ? unlink(reply.content) : reply.content); log.scrollTop = log.scrollHeight; }
           if (ev.type === 'error') throw new Error(ev.error?.message || 'error');
         }
       }
