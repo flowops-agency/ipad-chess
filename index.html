@@ -44,6 +44,17 @@ nav button.on { color:var(--text); background:var(--panel); }
 .sq.sel::after { background:#4caf5080; }
 .sq.hint::after { background:#2196f380; }
 .sq.pre::after { content:""; position:absolute; inset:0; background:#e5393566; }
+.sq .ov { position:absolute; inset:0; pointer-events:none; z-index:0; }
+.sq .ov.ctrl-w { background:rgba(46,157,78,.28); }
+.sq .ov.ctrl-b { background:rgba(229,57,53,.26); }
+.sq .ov.ctrl-eq { background:rgba(255,193,7,.26); }
+.sq.hang { box-shadow:inset 0 0 0 3px #e53935; }
+.hb { position:absolute; left:4%; bottom:4%; width:32%; aspect-ratio:1; border-radius:50%; z-index:4; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:900; color:#fff; background:#e53935; box-shadow:0 1px 3px #0007; pointer-events:none; line-height:1; }
+@media (min-width:700px) { .hb { font-size:15px; } }
+.sq.flash-ok::after { content:""; position:absolute; inset:0; background:#2e9d4e99; z-index:3; }
+.sq.flash-bad::after { content:""; position:absolute; inset:0; background:#e5393599; z-index:3; }
+.board.tabletop .sq img.top-side { transform:rotate(180deg); }
+.clock.tabletop { transform:rotate(180deg); }
 .sq.check { background:radial-gradient(circle, #ff3b30 0%, #ff3b3088 40%, transparent 70%), var(--light); }
 .sq.d.check { background:radial-gradient(circle, #ff3b30 0%, #ff3b3088 40%, transparent 70%), var(--dark); }
 .sq img { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; }
@@ -65,7 +76,8 @@ nav button.on { color:var(--text); background:var(--panel); }
 .panel > * { flex-shrink:0; }
 .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
 .row button { flex:1; }
-.row.small button { font-size:14px; padding:7px 8px; }
+.row.small { gap:4px; flex-wrap:nowrap; }
+.row.small button { font-size:13px; padding:7px 5px; }
 .status { font-weight:600; min-height:22px; }
 .opening { font-size:13px; color:var(--muted); min-height:16px; margin-top:-6px; }
 .clock { display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px 12px; font-variant-numeric:tabular-nums; }
@@ -168,11 +180,14 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
     <div class="row small">
       <button id="btnReview">Review</button>
       <button id="btnAnalyze">Analyze</button>
+      <button id="btnOverlay" title="Board overlay: off / hanging pieces / square control" style="flex:0 0 auto">👁</button>
       <button id="btnOfferDraw">Offer draw</button>
       <button id="btnResign">Resign</button>
     </div>
+    <div class="card row small" id="confirmBar" style="display:none"><span id="confirmTxt" style="flex:1;font-weight:600"></span><button class="primary" id="btnConfirmOk" style="flex:0 0 auto">✓ Confirm</button><button id="btnConfirmNo" style="flex:0 0 auto">✕ Cancel</button></div>
     <div class="card lines" id="lines" style="display:none"></div>
-    <div class="card" id="reviewCard" style="display:none"><div id="reviewSum" class="muted"></div><svg id="graph" preserveAspectRatio="none"></svg></div>
+    <div class="card" id="reviewCard" style="display:none"><div id="reviewSum" class="muted"></div><svg id="graph" preserveAspectRatio="none"></svg><button id="btnRetryMistakes" style="margin-top:8px;display:none">Retry mistakes</button></div>
+    <div class="card" id="retryBar" style="display:none"><div id="retryMsg" style="font-weight:600;margin-bottom:6px"></div><div class="row small"><button id="retryHint">Hint</button><button id="retryBest">Show best</button><button id="retrySkip">Skip</button><button id="retryExit">Exit</button></div></div>
     <div class="moves" id="moves"></div>
     <div class="row">
       <button id="navStart">⏮</button><button id="navBack">◀</button><button id="navFwd">▶</button><button id="navEnd">⏭</button>
@@ -185,10 +200,10 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
   <div class="boardwrap" id="pzBoard"></div>
   <div class="panel">
     <div class="seg" id="pzType"></div>
-    <select id="opSel" style="display:none"></select>
+    <div class="row small" id="opRow" style="display:none"><select id="opSel" style="flex:1;min-width:0"></select><button id="opAdd" style="flex:0 0 auto">+ Line</button><button id="opDel" style="flex:0 0 auto;display:none">Delete</button></div>
     <div class="card"><div class="big" id="pzMsg"></div><div class="muted" id="pzInfo"></div></div>
     <div class="row">
-      <button id="pzHint">Hint</button><button id="pzSolution">Solution</button><button id="pzDraw" style="flex:0 0 auto">✏️</button><button class="primary" id="pzNext">Next</button>
+      <button id="pzHint">Hint</button><button id="pzSolution">Solution</button><button id="pzFlip" style="display:none;flex:0 0 auto">Flip</button><button id="pzDraw" style="flex:0 0 auto">✏️</button><button class="primary" id="pzNext">Next</button>
     </div>
     <div class="card muted" id="pzStats"></div>
   </div>
@@ -200,6 +215,12 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
     <textarea id="pgnOut" style="display:none;width:100%;height:120px;margin-top:10px;-webkit-user-select:text;user-select:text"></textarea>
   </div>
   <div class="card glist" id="glist"></div>
+  <div class="card" id="rlistWrap">
+    <div class="big" style="margin-bottom:6px">Recent games</div>
+    <div class="seg" id="rFilter" style="margin-bottom:8px"><button data-f="all" class="on">All</button><button data-f="w">Won</button><button data-f="d">Draw</button><button data-f="l">Lost</button></div>
+    <input type="text" id="rSearch" placeholder="Search recent games…" style="margin-bottom:6px">
+    <div class="glist" id="rlist"></div>
+  </div>
   <div class="card" id="stats"></div>
 </section>
 
@@ -216,7 +237,12 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
     <label class="opt">Premoves (move while the computer thinks) <input type="checkbox" id="sPremove"></label>
     <label class="opt">Move check: ✓ good, ?! ? ?? after each of my moves <input type="checkbox" id="sCheck"></label>
     <label class="opt">Material advantage bar (piece points) <input type="checkbox" id="sMat"></label>
+    <label class="opt">Board overlay <select id="sOverlay"><option value="">Off</option><option value="hanging">Hanging pieces</option><option value="control">Square control</option></select></label>
+    <label class="opt">Live engine eval bar during play <input type="checkbox" id="sLiveEval"></label>
     <label class="opt">Flip board each turn (vs. friend) <input type="checkbox" id="sAutoFlip"></label>
+    <label class="opt">Tabletop mode (flat on table vs. friend) <input type="checkbox" id="sTabletop"></label>
+    <label class="opt">Confirm moves before playing <input type="checkbox" id="sConfirm"></label>
+    <label class="opt">Speak moves aloud (offline voice) <input type="checkbox" id="sSpeak"></label>
     <label class="opt">Chess clock for new games
       <select id="sClock"><option value="">Off</option><option value="1+0">1 + 0</option><option value="3+2">3 + 2</option><option value="5+0">5 + 0</option><option value="10+0">10 + 0</option><option value="15+10">15 + 10</option><option value="custom">Custom</option></select></label>
     <label class="opt" id="customRow">Custom: minutes / increment (sec) <span><input type="number" id="sMin" min="1" max="180"> <input type="number" id="sInc" min="0" max="60"></span></label>
@@ -230,8 +256,18 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
   <div id="ngBotOpts">
     <div class="muted">Opponent: <b id="ngLevelTxt"></b></div>
     <input type="range" id="ngLevel" min="1" max="10" style="width:100%;margin:6px 0 12px">
+    <div class="row small" style="margin:-6px 0 10px"><span class="muted" id="ngLadder" style="flex:1"></span><button type="button" id="ngNextBot" style="flex:0 0 auto">Next unbeaten</button></div>
     <div class="muted">You play</div>
     <div class="seg" id="ngColor"><button data-v="w" class="on">White</button><button data-v="b">Black</button><button data-v="r">Random</button></div>
+  </div>
+  <label class="opt" id="ngTabletopRow" style="border:0;padding:4px 0">Tabletop mode (rotate top side 180°) <input type="checkbox" id="ngTabletop"></label>
+  <div id="ngOddsWrap" style="margin:6px 0">
+    <label class="opt" style="border:0;padding:4px 0">Piece odds <select id="ngOdds">
+      <option value="">None</option>
+      <option value="w:p">White without f-pawn</option><option value="w:n">White without Knight</option><option value="w:b">White without Bishop</option><option value="w:r">White without Rook</option><option value="w:q">White without Queen</option>
+      <option value="b:p">Black without f-pawn</option><option value="b:n">Black without Knight</option><option value="b:b">Black without Bishop</option><option value="b:r">Black without Rook</option><option value="b:q">Black without Queen</option>
+    </select></label>
+    <div class="muted" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0">Time odds (min): W <input type="number" id="ngMinW" min="1" max="180" placeholder="–" style="width:60px"> B <input type="number" id="ngMinB" min="1" max="180" placeholder="–" style="width:60px"></div>
   </div>
   <div class="muted">Start position</div>
   <select id="ngPreset" style="width:100%;margin:6px 0">
@@ -246,7 +282,8 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
     <option value="3k4/8/8/8/8/8/3PPP2/3QK3 w - - 0 1">Endgame: Queen + Pawns vs King</option>
   </select>
   <div class="muted">or paste a FEN (position code):</div>
-  <input type="text" id="ngFen" placeholder="e.g. 8/8/8/4k3/8/8/4P3/4K3 w - - 0 1" style="margin:6px 0 12px">
+  <input type="text" id="ngFen" placeholder="e.g. 8/8/8/4k3/8/8/4P3/4K3 w - - 0 1" style="margin:6px 0 6px">
+  <button type="button" id="ngEditor" style="width:100%;margin:0 0 10px">Visual board editor…</button>
   <div class="muted" id="ngClockRow">Clock: <span id="ngClock"></span> (change in Settings)</div>
   <div class="bad" id="ngErr"></div>
   <div class="row" style="margin-top:14px"><button id="ngCancel">Cancel</button><button class="primary" id="ngStart">Start</button></div>
@@ -254,6 +291,8 @@ button.on, .seg button.on { background:var(--accent); color:#fff; border-color:v
 
 <script type="module">
 import { Chess } from './chess.js';
+import { analyzeBoard, hintNudge, applyOdds, speakMove, renderTrendSvg } from './chess-coach.js';
+import { openBoardEditor, createCoordDrill } from './board-editor.js';
 
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('chess.' + k)) ?? d; } catch { return d; } };
@@ -266,7 +305,7 @@ const pieceSrc = (c, t) => `pieces/${S.pieces ? S.pieces + '/' : ''}${c}${t.toUp
 const esc = s => String(s).replace(/[<&"]/g, c => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 // ---------- settings ----------
-const S = Object.assign({ theme: '', pieces: '', premove: true, check: false, material: true, dark: 'auto', sound: true, dots: true, anim: true, autoFlip: false, clock: '', min: 10, inc: 5, level: 3, color: 'w', mode: 'bot' }, load('settings', {}));
+const S = Object.assign({ theme: '', pieces: '', premove: true, check: false, material: true, overlay: '', liveEval: false, tabletop: false, confirmMove: false, speak: false, dark: 'auto', sound: true, dots: true, anim: true, autoFlip: false, clock: '', min: 10, inc: 5, level: 3, color: 'w', mode: 'bot' }, load('settings', {}));
 function applySettings() {
   const dark = S.dark === 'on' || (S.dark === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.body.className = [S.theme, dark ? 'dark' : ''].join(' ');
@@ -282,11 +321,17 @@ function clockSetting() {
 const clockLabel = c => c ? `${c.base / 60000} + ${c.inc / 1000}` : 'off';
 if (typeof S.dark === 'boolean') S.dark = S.dark ? 'on' : 'auto'; // old setting format
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applySettings());
-for (const [id, key] of [['sTheme', 'theme'], ['sDark', 'dark'], ['sPieces', 'pieces'], ['sClock', 'clock'], ['sMin', 'min'], ['sInc', 'inc']]) {
+for (const [id, key] of [['sTheme', 'theme'], ['sDark', 'dark'], ['sPieces', 'pieces'], ['sOverlay', 'overlay'], ['sClock', 'clock'], ['sMin', 'min'], ['sInc', 'inc']]) {
   $(id).value = S[key]; $(id).onchange = e => { S[key] = e.target.value; applySettings(); renderPlay(); };
 }
-for (const [id, key] of [['sSound', 'sound'], ['sDots', 'dots'], ['sAnim', 'anim'], ['sPremove', 'premove'], ['sCheck', 'check'], ['sMat', 'material'], ['sAutoFlip', 'autoFlip']]) {
-  $(id).checked = S[key]; $(id).onchange = e => { S[key] = e.target.checked; applySettings(); renderPlay(); };
+for (const [id, key] of [['sSound', 'sound'], ['sDots', 'dots'], ['sAnim', 'anim'], ['sPremove', 'premove'], ['sCheck', 'check'], ['sMat', 'material'], ['sLiveEval', 'liveEval'], ['sAutoFlip', 'autoFlip'], ['sTabletop', 'tabletop'], ['sConfirm', 'confirmMove'], ['sSpeak', 'speak']]) {
+  $(id).checked = S[key];
+  $(id).onchange = e => {
+    S[key] = e.target.checked;
+    if (key === 'tabletop' && G?.mode === 'friend') { G.tabletop = S.tabletop; save(); }
+    if (key === 'confirmMove' && !S.confirmMove) pendingMove = null;
+    applySettings(); renderPlay();
+  };
 }
 applySettings();
 
@@ -364,8 +409,8 @@ class Board {
     this.el.addEventListener('contextmenu', e => e.preventDefault()); // right mouse button draws on the PC instead
   }
   // marks: last [from,to], arrows [[uci,color]], hint square; anim: slide the last move if the position just changed
-  set(chess, { orient = this.orient, last, arrows = [], hint, anim, pre, badge } = {}) {
-    Object.assign(this, { chess, orient, marks: { last, arrows, hint, pre, badge } });
+  set(chess, { orient = this.orient, last, arrows = [], hint, anim, pre, badge, overlay, hideCoords, flash, tabletop } = {}) {
+    Object.assign(this, { chess, orient, marks: { last, arrows, hint, pre, badge, overlay, hideCoords, flash, tabletop } });
     if (this.sel && !this.canPick(this.sel)) this.sel = null;
     const fen = chess.fen(), slide = anim && S.anim && last && !this.dragged && this.prevFen && fen !== this.prevFen;
     if (fen !== this.prevFen) this.shapes = []; // your arrows/circles belong to one position
@@ -377,7 +422,8 @@ class Board {
     const img = this.el.querySelector(`[data-sq="${to}"] img`);
     if (!img) return;
     const [x1, y1] = this.center(from), [x2, y2] = this.center(to), size = this.el.clientWidth / 8;
-    img.style.transform = `translate(${(x1 - x2) * size}px, ${(y1 - y2) * size}px)`; img.style.zIndex = 3;
+    const rot = this.marks.tabletop && img.classList.contains('top-side') ? ' rotate(180deg)' : '';
+    img.style.transform = `translate(${(x1 - x2) * size}px, ${(y1 - y2) * size}px)${rot}`; img.style.zIndex = 3;
     img.getBoundingClientRect();
     img.style.transition = 'transform .18s ease-out'; img.style.transform = '';
   }
@@ -396,14 +442,28 @@ class Board {
   render() {
     const { chess, orient, sel, marks } = this, files = 'abcdefgh', tg = S.dots ? this.targets(sel) : [];
     const checkSq = chess.inCheck() ? chess.findPiece({ type: 'k', color: chess.turn() })[0] : null;
+    const ov = marks.overlay;
+    this.el.classList.toggle('tabletop', !!marks.tabletop);
     let html = '';
     for (let row = 0; row < 8; row++) for (let c = 0; c < 8; c++) {
       const f = orient === 'w' ? c : 7 - c, r = orient === 'w' ? 8 - row : row + 1, sq = files[f] + r, p = chess.get(sq);
+      const isHang = ov?.mode === 'hanging' && ov.analysis?.hanging?.has(sq);
+      let ovSpan = '';
+      if (ov?.mode === 'control') {
+        const a = ov.analysis?.attacks?.[sq];
+        if (a) {
+          const oc = a.w > a.b ? 'ctrl-w' : a.b > a.w ? 'ctrl-b' : a.w > 0 ? 'ctrl-eq' : '';
+          if (oc) ovSpan = `<span class="ov ${oc}"></span>`;
+        }
+      }
+      const flashCls = marks.flash?.sq === sq ? (marks.flash.ok ? 'flash-ok' : 'flash-bad') : '';
       const cls = ['sq', (f + r) % 2 ? 'd' : '', marks.last?.includes(sq) ? 'last' : '', sq === sel ? 'sel' : '', sq === marks.hint ? 'hint' : '', marks.pre?.includes(sq) ? 'pre' : '',
-        sq === checkSq ? 'check' : '', tg.some(m => m.to === sq) ? 'dot' + (p ? ' cap' : '') : ''].join(' ');
+        sq === checkSq ? 'check' : '', isHang ? 'hang' : '', flashCls, tg.some(m => m.to === sq) ? 'dot' + (p ? ' cap' : '') : ''].join(' ');
       const badge = marks.badge?.sq === sq ? `<span class="qb ${marks.badge.q}">${marks.badge.text}</span>` : '';
-      html += `<div class="${cls}" data-sq="${sq}">${p ? `<img src="${pieceSrc(p.color, p.type)}">` : ''}${badge}` +
-        (row === 7 ? `<span class="coord f">${files[f]}</span>` : '') + (c === 0 ? `<span class="coord r">${r}</span>` : '') + '</div>';
+      const hangBadge = isHang ? '<span class="hb">!</span>' : '';
+      const imgCls = marks.tabletop && p && p.color !== orient ? ' class="top-side"' : '';
+      const coords = marks.hideCoords ? '' : (row === 7 ? `<span class="coord f">${files[f]}</span>` : '') + (c === 0 ? `<span class="coord r">${r}</span>` : '');
+      html += `<div class="${cls}" data-sq="${sq}">${ovSpan}${p ? `<img src="${pieceSrc(p.color, p.type)}"${imgCls}>` : ''}${badge}${hangBadge}${coords}</div>`;
     }
     this.el.innerHTML = html;
     this.wrap.querySelectorAll('.arrow').forEach(a => a.remove());
@@ -467,6 +527,7 @@ class Board {
     this.sel = sq; this.render();
     const img = this.el.querySelector(`[data-sq="${sq}"] img`), size = this.el.clientWidth / 8;
     const ghost = img.cloneNode(); ghost.className = 'ghost'; ghost.style.width = ghost.style.height = size + 'px';
+    if (this.marks.tabletop && img.classList.contains('top-side')) ghost.style.transform = 'translate(-50%,-50%) rotate(180deg)';
     const sx = e.clientX, sy = e.clientY;
     let dragging = false;
     const move = ev => {
@@ -497,10 +558,18 @@ let OPENINGS = {};
 fetch('openings.json').then(r => r.json()).then(o => { OPENINGS = o; renderPlay(); });
 
 let G; // current game state (saved)
-let game = new Chess(), view = null, hintArrow = null, botToken = 0, thinking = false, shownPly = 0, live = null, reviewing = false, premove = null, showThreat = false;
-const premoving = () => S.premove && G?.mode === 'bot' && thinking && view === null && !G.result;
+let game = new Chess(), view = null, hintState = null, retry = null, pendingMove = null, botToken = 0, thinking = false, shownPly = 0, live = null, reviewing = false, premove = null, showThreat = false;
+const newId = () => Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+const currentReview = () => G?.review?.key === game.history().join(' ') ? G.review : null;
+const isTabletop = () => G?.mode === 'friend' && !!(G.tabletop ?? S.tabletop) && !retry;
+const premoving = () => S.premove && G?.mode === 'bot' && thinking && view === null && !G.result && !retry;
 const playBoard = new Board($('playBoard'), {
   canPick: sq => {
+    if (retry) {
+      if (retry.done || retry.busy) return false;
+      const p = retry.chess.get(sq);
+      return !!p && p.color === retry.items[retry.idx].color;
+    }
     const b = boardAtView(), p = b.get(sq);
     if (!p || G.result || reviewing) return false;
     if (premoving()) return p.color !== G.bot;
@@ -508,17 +577,34 @@ const playBoard = new Board($('playBoard'), {
     if (G.mode === 'analysis') return true; // analysis: move from any point, the rest of the line is replaced
     return view === null && (G.mode === 'friend' || p.color !== G.bot);
   },
-  onMove: m => { if (premoving()) { premove = m; renderPlay(); } else userMove(m); },
+  onMove: m => {
+    if (retry) { retryMove(m); return; }
+    if (premoving()) { premove = m; renderPlay(); return; }
+    if (S.confirmMove) { pendingMove = m; renderPlay(); return; }
+    userMove(m);
+  },
   premove: premoving,
   onTap: () => { if (premove) { premove = null; renderPlay(); } }, // any tap cancels a queued premove
 });
 const fromStart = () => new Chess(G.startFen || undefined);
+function openingName(b) {
+  if (G.startFen) return '';
+  const sans = b.history();
+  for (let n = sans.length; n > 0; n--) { const op = OPENINGS[sans.slice(0, n).join(' ')]; if (op) return op; }
+  return '';
+}
 
 function newGame(opts) {
-  const clock = opts.mode === 'analysis' ? null : clockSetting();
-  G = { mode: opts.mode, bot: opts.mode === 'bot' ? other(opts.color) : null, level: opts.level, orient: opts.mode === 'bot' ? opts.color : 'w',
-    clock, times: clock ? [clock.base, clock.base] : null, result: null, pgn: '', startFen: opts.fen || null, review: null, chk: {} };
-  game = fromStart(); view = null; hintArrow = null; botToken++; thinking = false; premove = null;
+  let clock = opts.mode === 'analysis' ? null : clockSetting();
+  let times = clock ? [clock.base, clock.base] : null;
+  if (opts.mode !== 'analysis' && opts.timeOdds) {
+    clock = { base: opts.timeOdds.times[0], inc: opts.timeOdds.inc || 0 };
+    times = [...opts.timeOdds.times];
+  }
+  G = { id: newId(), mode: opts.mode, bot: opts.mode === 'bot' ? other(opts.color) : null, level: opts.level, orient: opts.mode === 'bot' ? opts.color : 'w',
+    tabletop: opts.mode === 'friend' ? (opts.tabletop ?? S.tabletop) : false,
+    clock, times, result: null, pgn: '', startFen: opts.fen || null, review: null, chk: {} };
+  game = fromStart(); view = null; hintState = null; retry = null; pendingMove = null; botToken++; thinking = false; premove = null;
   if (G.mode === 'bot' && opts.fen) G.orient = game.turn() === G.bot ? other(G.bot) : game.turn();
   game.setHeader('White', G.bot === 'w' ? `${botName(G.level)}` : G.mode === 'analysis' ? 'Analysis' : 'Player');
   game.setHeader('Black', G.bot === 'b' ? `${botName(G.level)}` : G.mode === 'bot' ? 'Player' : G.mode === 'analysis' ? 'Analysis' : 'Friend');
@@ -526,21 +612,31 @@ function newGame(opts) {
   afterChange();
 }
 function restore(saved) {
-  G = saved; game = fromStart();
+  G = saved; G.id ??= newId(); game = fromStart();
   if (G.pgn) game.loadPgn(G.pgn);
-  view = null; hintArrow = null; botToken++; thinking = false; premove = null;
+  view = null; hintState = null; retry = null; pendingMove = null; botToken++; thinking = false; premove = null;
   afterChange();
 }
 function save() { G.pgn = game.pgn(); store('current', G); }
 
 function finish(result) {
   G.result = result; game.setHeader('Result', result.score); sound.end();
+  const outcome = result.score === '1/2-1/2' ? 'd' : G.mode === 'bot' ? ((result.score === '1-0') === (G.bot === 'b') ? 'w' : 'l') : (result.score === '1-0' ? 'w' : 'l');
   if (G.mode === 'bot' && !G.counted) { // win/loss record per bot
     G.counted = true;
     const st = load('stats', {}), r = (st[G.level] ??= { w: 0, l: 0, d: 0 });
-    r[result.score === '1/2-1/2' ? 'd' : (result.score === '1-0') === (G.bot === 'b') ? 'w' : 'l']++;
+    r[outcome]++;
     store('stats', st);
   }
+  G.id ??= newId(); G.pgn = game.pgn();
+  const label = G.mode === 'bot' ? `vs ${botName(G.level)}` : G.mode === 'friend' ? 'vs Friend' : 'Analysis';
+  const rec = load('recent', []), idx = rec.findIndex(x => x.id === G.id);
+  const entry = { id: G.id, name: label, date: new Date().toLocaleString(), moves: Math.ceil(game.history().length / 2),
+    result, outcome, opening: openingName(game), acc: idx >= 0 ? rec[idx].acc : undefined, state: structuredClone(G) };
+  if (idx >= 0) rec.splice(idx, 1);
+  rec.unshift(entry);
+  if (rec.length > 50) rec.length = 50;
+  store('recent', rec);
 }
 function checkResult() {
   if (G.result || G.mode === 'analysis') return;
@@ -553,9 +649,10 @@ function checkResult() {
 function doMove(m) {
   const before = game.fen(), mv = game.move(m);
   if (G.clock && game.history().length > 1) G.times[mv.color === 'w' ? 0 : 1] += G.clock.inc;
-  hintArrow = null;
+  hintState = null; pendingMove = null;
   checkResult();
   if (!G.result) moveSound(mv, game);
+  if (S.speak) speakMove(mv, game);
   afterChange();
   if (S.check && G.mode !== 'analysis' && (G.mode !== 'bot' || mv.color !== G.bot)) judge(before, game.fen(), mv.san, mv.lan, game.history().length);
 }
@@ -600,25 +697,58 @@ async function botMove() {
 }
 
 function undo() {
-  premove = null;
+  premove = null; pendingMove = null; retry = null;
   if (thinking) { botToken++; thinking = false; }
   else if (game.history().length) {
     game.undo();
     if (G.mode === 'bot' && game.turn() === G.bot && game.history().length) game.undo();
   }
-  G.result = null; game.removeHeader('Result'); view = null; hintArrow = null;
+  G.result = null; game.removeHeader('Result'); view = null; hintState = null;
   for (const k of Object.keys(G.chk || {})) if (+k > game.history().length) delete G.chk[k];
   save(); renderPlay();
   if (G.mode === 'bot' && game.turn() === G.bot) botMove();
   if (G.mode === 'analysis') liveAnalysis();
 }
 async function hint() {
-  if (G.result || thinking || view !== null) return;
+  if (G.result || thinking || view !== null || retry || G.mode === 'analysis') return;
   const fen = game.fen();
+  if (hintState?.fen === fen) {
+    if (hintState.step === 1) { hintState.step = 2; renderPlay(); }
+    return;
+  }
   $('status').textContent = 'Thinking…';
-  const { best } = await engine.search(fen, { skill: 20, movetime: 800 });
+  const { best } = await engine.search(fen, { skill: 20, movetime: 700 });
   if (game.fen() !== fen) return;
-  hintArrow = best; renderPlay();
+  const text = hintNudge(game, best), san = new Chess(fen).move(uciMove(best))?.san || best;
+  hintState = { fen, uci: best, step: 1, text, san };
+  renderPlay();
+}
+
+// live engine eval bar during play (cached per FEN)
+const liveEvalCache = new Map();
+let liveEvalTimer = null, liveEvalReq = 0;
+function updateLiveEval(fen) {
+  if (liveEvalCache.has(fen)) return;
+  clearTimeout(liveEvalTimer);
+  const req = ++liveEvalReq;
+  liveEvalTimer = setTimeout(async () => {
+    if (!S.liveEval || G.mode === 'analysis' || retry || currentReview()) return;
+    let cp;
+    const c = new Chess(fen);
+    if (c.isCheckmate()) cp = c.turn() === 'w' ? -10000 : 10000;
+    else if (c.isGameOver()) cp = 0;
+    else {
+      const r = await engine.search(fen, { depth: 12 });
+      if (req !== liveEvalReq || !r.lines[0]) return;
+      cp = whiteCp(r.lines[0], c.turn());
+    }
+    if (liveEvalCache.size > 100) liveEvalCache.delete(liveEvalCache.keys().next().value);
+    liveEvalCache.set(fen, cp);
+    if (S.liveEval && G.mode !== 'analysis' && !retry && !currentReview() && boardAtView().fen() === fen) {
+      $('evalbar').classList.add('on');
+      $('evalbar').firstChild.style.height = winPct(cp) + '%';
+    }
+  }, 120);
 }
 
 // analysis board: engine shows the top 3 lines for the shown position
@@ -666,17 +796,104 @@ async function review() {
     return { drop, q: verdict(drop, m.lan === best[i]) };
   });
   G.review = { key, evals, best, marks };
+  const accColor = G.mode === 'bot' ? other(G.bot) : 'w';
+  const acc = Math.round(reviewAccuracy(G.review, accColor));
+  const ah = load('accHist', []); ah.push(acc);
+  if (ah.length > 40) ah.splice(0, ah.length - 40);
+  store('accHist', ah);
+  if (G.id) {
+    const rec = load('recent', []), item = rec.find(x => x.id === G.id);
+    if (item) { item.acc = acc; item.state = structuredClone(G); store('recent', rec); }
+  }
   reviewing = false; save();
   view = 0; setView(1);
 }
+function reviewAccuracy(rv, c) {
+  const startTurn = G.startFen ? new Chess(G.startFen).turn() : 'w';
+  const ms = rv.marks.filter((_, i) => (i % 2 === 0) === (c === startTurn));
+  return ms.length ? ms.reduce((a, m) => a + Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * m.drop) - 3.1669)), 0) / ms.length : 100;
+}
 function reviewSummary(rv) {
   const side = c => {
-    const ms = rv.marks.filter((_, i) => (i % 2 === 0) === (c === (G.startFen ? new Chess(G.startFen).turn() : 'w')));
-    const acc = ms.length ? ms.reduce((a, m) => a + Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * m.drop) - 3.1669)), 0) / ms.length : 100;
+    const startTurn = G.startFen ? new Chess(G.startFen).turn() : 'w';
+    const ms = rv.marks.filter((_, i) => (i % 2 === 0) === (c === startTurn));
+    const acc = reviewAccuracy(rv, c);
     const n = q => ms.filter(m => m.q === q).length;
     return `<b>${colorName(c)}</b> accuracy ${acc.toFixed(0)}% · <span class="q blunder">??</span> ${n('blunder')} <span class="q mistake">?</span> ${n('mistake')} <span class="q inaccuracy">?!</span> ${n('inaccuracy')}`;
   };
   return side('w') + '<br>' + side('b');
+}
+function loadRetryItem(i) {
+  if (!retry) return;
+  if (i >= retry.items.length) {
+    retry.done = true; retry.busy = false; retry.hintShown = false; retry.showBest = false;
+    retry.msg = `All done! Solved ${retry.solved} of ${retry.items.length} mistakes.`;
+    return;
+  }
+  const item = retry.items[i];
+  retry.idx = i; retry.done = false; retry.busy = false; retry.hintShown = false; retry.showBest = false;
+  retry.chess = new Chess(item.fenBefore); retry.last = null;
+  retry.msg = `Mistake ${i + 1}/${retry.items.length}: You played ${item.playedSan} — find a better move`;
+}
+function startRetryMistakes() {
+  const rv = currentReview();
+  if (!rv) return;
+  const hist = game.history({ verbose: true }), allBad = [];
+  const c = fromStart();
+  for (let i = 0; i < hist.length; i++) {
+    const fenBefore = c.fen(), m = hist[i], q = rv.marks[i]?.q, bestUci = rv.best[i];
+    if ((q === 'mistake' || q === 'blunder') && bestUci) {
+      const bestSan = new Chess(fenBefore).move(uciMove(bestUci))?.san || bestUci;
+      allBad.push({ ply: i + 1, fenBefore, playedSan: m.san, bestUci, bestSan, color: m.color, evalBefore: rv.evals[i] });
+    }
+    c.move(m.san);
+  }
+  const human = G.mode === 'bot' ? other(G.bot) : null;
+  const mine = human ? allBad.filter(x => x.color === human) : allBad;
+  const items = mine.length ? mine : allBad;
+  if (!items.length) return;
+  pendingMove = null; hintState = null;
+  retry = { items, idx: 0, solved: 0, hintShown: false, showBest: false, msg: '', chess: null, last: null, busy: false, done: false };
+  loadRetryItem(0);
+  renderPlay();
+}
+async function retryMove(m) {
+  if (!retry || retry.done || retry.busy) return;
+  const cur = retry, item = retry.items[retry.idx];
+  const mv = retry.chess.move(m);
+  if (!mv) return;
+  retry.last = [mv.from, mv.to]; retry.busy = true; retry.hintShown = false; retry.showBest = false;
+  let accepted = false, okMsg = `Best move! ${mv.san}`;
+  if (mv.lan === item.bestUci) {
+    accepted = true;
+  } else {
+    retry.msg = 'Checking move…'; renderPlay();
+    let afterCp;
+    if (retry.chess.isCheckmate()) afterCp = retry.chess.turn() === 'w' ? -10000 : 10000;
+    else if (retry.chess.isGameOver()) afterCp = 0;
+    else {
+      const r = await engine.search(retry.chess.fen(), { depth: REVIEW_DEPTH });
+      if (retry !== cur) return;
+      afterCp = r.lines[0] ? whiteCp(r.lines[0], retry.chess.turn()) : 0;
+    }
+    const sign = item.color === 'w' ? 1 : -1;
+    const drop = Math.max(0, winPct(sign * item.evalBefore) - winPct(sign * afterCp));
+    if (drop < 5) { accepted = true; okMsg = `Good move! Much better than ${item.playedSan}`; }
+  }
+  if (retry !== cur) return;
+  if (accepted) {
+    sound.good(); retry.solved++; retry.msg = okMsg; renderPlay();
+    await sleep(800);
+    if (retry !== cur) return;
+    loadRetryItem(retry.idx + 1); renderPlay();
+  } else {
+    sound.bad(); retry.msg = 'Still loses advantage — try again'; renderPlay();
+    await sleep(650);
+    if (retry !== cur) return;
+    retry.chess.undo(); retry.last = null; retry.busy = false;
+    retry.msg = `Mistake ${retry.idx + 1}/${retry.items.length}: You played ${item.playedSan} — find a better move`;
+    renderPlay();
+  }
 }
 const Q = { blunder: '??', mistake: '?', inaccuracy: '?!', best: '★' };
 // Move check (Settings): after each human move, compare the engine's view before and after it, with the same thresholds as review
@@ -724,7 +941,7 @@ function fmt(ms) {
   return ms < 10000 ? (ms / 1000).toFixed(1) : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 function orientation() {
-  if (G.mode === 'friend' && S.autoFlip) return game.turn();
+  if (G.mode === 'friend' && S.autoFlip && !isTabletop()) return game.turn();
   return G.orient;
 }
 const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -775,25 +992,58 @@ function renderMaterialBar(mat) {
 function renderPlay() {
   if (!G) return;
   const b = boardAtView(), hist = b.history({ verbose: true }), last = hist.at(-1), ply = view ?? game.history().length;
-  const rv = G.review?.key === game.history().join(' ') ? G.review : null;
-  const orient = orientation();
+  const rv = currentReview();
+  const tt = isTabletop();
+  const activeBoard = retry ? retry.chess : b;
+  const retryItem = retry ? retry.items[Math.min(retry.idx, retry.items.length - 1)] : null;
+  const orient = retry ? retryItem.color : orientation();
   const arrows = [];
-  if (view === null && hintArrow) arrows.push([hintArrow, '#1e88e5']);
-  if (G.mode === 'analysis' && live?.fen === b.fen()) { arrows.push([live.lines[0]?.uci, '#1e88e5']); if (showThreat && live.threat) arrows.push([live.threat.uci, '#e53935']); }
-  if (rv && ply > 0 && rv.marks[ply - 1].q !== 'best') arrows.push([rv.best[ply - 1], '#2e9d4e']);
-  const ck = S.check && G.chk?.[ply];
-  playBoard.set(b, { orient, last: last && [last.from, last.to], arrows, anim: ply === shownPly + 1, pre: premove && [premove.from, premove.to],
-    badge: ck && last && { sq: last.to, q: ck.q, text: QS[ck.q] } });
-  $('chk').style.display = S.check && !rv ? '' : 'none';
+  let hintSq = null;
+  if (retry) {
+    if (retry.hintShown) hintSq = retryItem.bestUci.slice(0, 2);
+    if (retry.showBest) arrows.push([retryItem.bestUci, '#2e9d4e']);
+  } else {
+    if (view === null && hintState?.fen === b.fen()) {
+      if (hintState.step === 1) hintSq = hintState.uci.slice(0, 2);
+      else if (hintState.step === 2) arrows.push([hintState.uci, '#1e88e5']);
+    }
+    if (G.mode === 'analysis' && live?.fen === b.fen()) { arrows.push([live.lines[0]?.uci, '#1e88e5']); if (showThreat && live.threat) arrows.push([live.threat.uci, '#e53935']); }
+    if (rv && ply > 0 && rv.marks[ply - 1].q !== 'best') arrows.push([rv.best[ply - 1], '#2e9d4e']);
+    if (pendingMove && !G.result) arrows.push([pendingMove.from + pendingMove.to, '#2e9d4e']);
+  }
+  const ck = !retry && S.check && G.chk?.[ply];
+  const overlay = S.overlay ? { mode: S.overlay, analysis: analyzeBoard(activeBoard) } : null;
+  playBoard.set(activeBoard, {
+    orient,
+    last: retry ? retry.last : (last ? [last.from, last.to] : null),
+    arrows,
+    hint: hintSq,
+    anim: !retry && ply === shownPly + 1,
+    pre: !retry && premove ? [premove.from, premove.to] : null,
+    badge: ck && last ? { sq: last.to, q: ck.q, text: QS[ck.q] } : null,
+    overlay,
+    tabletop: tt,
+  });
+  $('clockTop').classList.toggle('tabletop', tt);
+  $('btnOverlay').classList.toggle('on', !!S.overlay);
+  $('btnOverlay').title = S.overlay === 'hanging' ? 'Overlay: Hanging pieces (tap for square control)'
+    : S.overlay === 'control' ? 'Overlay: Square control (tap to turn off)'
+    : 'Board overlay: off / hanging pieces / square control';
+  $('chk').style.display = S.check && !rv && !retry ? '' : 'none';
   $('chk').innerHTML = ck && !rv ? `<span class="q ${ck.q}">${QS[ck.q]}</span> ${esc(last.san)}: ${QLABEL[ck.q]}${ck.best ? ` — ${esc(ck.best)} was better` : ''}` : '';
   shownPly = ply;
-  // eval bar: review or analysis
-  const cp = rv ? rv.evals[ply] : G.mode === 'analysis' && live?.fen === b.fen() ? live.lines[0]?.cp : null;
-  $('evalbar').classList.toggle('on', !!rv || G.mode === 'analysis');
+  // eval bar: review, analysis, or live eval during play
+  const wantLiveEval = S.liveEval && G.mode !== 'analysis' && !rv && !retry;
+  const cp = rv && !retry ? rv.evals[ply]
+    : G.mode === 'analysis' && live?.fen === b.fen() ? live.lines[0]?.cp
+    : wantLiveEval && liveEvalCache.has(b.fen()) ? liveEvalCache.get(b.fen())
+    : null;
+  $('evalbar').classList.toggle('on', (!!rv && !retry) || G.mode === 'analysis' || wantLiveEval);
   if (cp != null) $('evalbar').firstChild.style.height = winPct(cp) + '%';
   $('evalbar').style.transform = orient === 'b' ? 'rotate(180deg)' : '';
+  if (wantLiveEval && !liveEvalCache.has(b.fen())) updateLiveEval(b.fen());
   // clocks, names, captured pieces
-  const top = other(orient), mat = material(b);
+  const top = other(orient), mat = material(activeBoard);
   const name = c => G.bot === c ? botName(G.level) : G.mode === 'bot' ? 'You' : colorName(c);
   for (const [el, c] of [['clockTop', top], ['clockBot', orient]]) {
     const box = $(el), t = G.times?.[c === 'w' ? 0 : 1];
@@ -801,34 +1051,51 @@ function renderPlay() {
     const advCls = G.mode === 'bot' && c === G.bot ? 'adv opp' : 'adv';
     box.querySelector('.cap').innerHTML = mat[c].imgs + (mat[c].lead > 0 ? `<span class="${advCls}">+${mat[c].lead}</span>` : '');
     box.querySelector('b').textContent = G.clock ? fmt(t) : '';
-    box.classList.toggle('run', !G.result && G.mode !== 'analysis' && game.turn() === c && (!G.clock || game.history().length > 0));
+    box.classList.toggle('run', !G.result && !retry && G.mode !== 'analysis' && game.turn() === c && (!G.clock || game.history().length > 0));
     box.classList.toggle('low', !!G.clock && t < 20000);
   }
   renderMaterialBar(mat);
+  // move confirmation bar
+  if (pendingMove && !retry && !G.result) {
+    let pSan = pendingMove.from + pendingMove.to;
+    try { pSan = new Chess(b.fen()).move(pendingMove)?.san || pSan; } catch {}
+    $('confirmTxt').textContent = `Play ${pSan}?`;
+    $('confirmBar').style.display = '';
+  } else $('confirmBar').style.display = 'none';
   // status
   let st = G.result ? G.result.text : thinking ? 'Computer is thinking…' : b.isCheckmate() ? 'Checkmate' : b.isGameOver() ? 'Draw' : `${colorName(b.turn())} to move${b.inCheck() ? ' — check!' : ''}`;
-  if (rv && ply > 0) {
+  if (retry) st = 'Retry your mistakes';
+  else if (view === null && hintState?.fen === b.fen()) st = hintState.step === 1 ? hintState.text : `Hint: ${hintState.san}`;
+  else if (rv && ply > 0) {
     const q = rv.marks[ply - 1].q, bestSan = rv.best[ply - 1] && q !== 'best' ? new Chess(boardAtViewAt(ply - 1)).move(uciMove(rv.best[ply - 1])).san : null;
     st = `${hist.at(-1).san} is ${QTEXT[q]}${bestSan ? ` — best was ${bestSan}` : ''}`;
   } else if (view !== null && G.mode !== 'analysis') st = `Viewing move ${view} — tap ⏭ to return`;
   else if (G.mode === 'analysis' && !G.result) st = `Analysis · ${st}`;
   if (!reviewing) $('status').textContent = st;
   // opening name: longest known prefix of the moves so far
-  let op = '';
-  if (!G.startFen) { const sans = b.history(); for (let n = sans.length; n > 0 && !op; n--) op = OPENINGS[sans.slice(0, n).join(' ')] || ''; }
-  $('opening').textContent = op;
+  $('opening').textContent = openingName(b);
   // engine lines (analysis)
   $('lines').style.display = G.mode === 'analysis' ? '' : 'none';
-  if (G.mode === 'analysis') $('lines').innerHTML = `<button id="thrBtn" class="${showThreat ? 'on' : ''}" style="float:right;padding:4px 10px;font-size:13px">Show threat</button>` +
-    (live?.fen === b.fen() ? live.lines.map(l => `<div><b>${fmtEval(l.cp)}</b> ${esc(l.san)}</div>`).join('') + (showThreat && live.threat ? `<div class="bad">Threat: ${esc(live.threat.san)}</div>` : '')
-      : `<div class="muted">${b.isGameOver() ? 'Game over' : 'Engine thinking…'}</div>`);
-  // review summary + graph
-  $('reviewCard').style.display = rv ? '' : 'none';
-  if (rv) {
+  if (G.mode === 'analysis') {
+    const canSaveOp = !G.startFen && game.history().length >= 2;
+    const saveOpBtn = canSaveOp ? '<button id="saveOpBtn" style="float:right;margin-right:6px;padding:4px 10px;font-size:13px">+ Opening</button>' : '';
+    $('lines').innerHTML = `<button id="thrBtn" class="${showThreat ? 'on' : ''}" style="float:right;padding:4px 10px;font-size:13px">Show threat</button>${saveOpBtn}` +
+      (live?.fen === b.fen() ? live.lines.map(l => `<div><b>${fmtEval(l.cp)}</b> ${esc(l.san)}</div>`).join('') + (showThreat && live.threat ? `<div class="bad">Threat: ${esc(live.threat.san)}</div>` : '')
+        : `<div class="muted">${b.isGameOver() ? 'Game over' : 'Engine thinking…'}</div>`);
+  }
+  // review summary + graph + retry mistakes button / bar
+  $('reviewCard').style.display = rv && !retry ? '' : 'none';
+  if (rv && !retry) {
     $('reviewSum').innerHTML = reviewSummary(rv);
     const n = rv.evals.length - 1 || 1, pts = rv.evals.map((e, i) => `${i / n * 100},${100 - winPct(e)}`).join(' ');
     $('graph').setAttribute('viewBox', '0 0 100 100');
     $('graph').innerHTML = `<rect width="100" height="100" fill="#444"/><polygon points="0,100 ${pts} 100,100" fill="#eee"/><line x1="${ply / n * 100}" x2="${ply / n * 100}" y1="0" y2="100" stroke="#2e9d4e" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    $('btnRetryMistakes').style.display = rv.marks.some(m => m.q === 'mistake' || m.q === 'blunder') ? '' : 'none';
+  }
+  $('retryBar').style.display = retry ? '' : 'none';
+  if (retry) {
+    $('retryMsg').textContent = retry.msg;
+    $('retryHint').disabled = $('retryBest').disabled = $('retrySkip').disabled = retry.done || retry.busy;
   }
   // move list
   const all = game.history(), start = G.startFen && new Chess(G.startFen).turn() === 'b' ? 1 : 0, cur = view ?? all.length;
@@ -839,16 +1106,17 @@ function renderPlay() {
   const ml = $('moves'); ml.innerHTML = h;
   if (view === null) ml.scrollTop = ml.scrollHeight;
   else ml.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
-  $('btnUndo').disabled = (!all.length && !thinking) || reviewing;
-  $('btnHint').disabled = !!G.result || thinking || view !== null || G.mode === 'analysis';
-  $('btnReview').disabled = !all.length || reviewing || !!rv;
-  $('btnAnalyze').disabled = G.mode === 'analysis' && !G.back;
+  $('btnUndo').disabled = (!all.length && !thinking) || reviewing || !!retry;
+  $('btnHint').disabled = !!G.result || thinking || view !== null || G.mode === 'analysis' || !!retry;
+  $('btnReview').disabled = !all.length || reviewing || !!rv || !!retry;
+  $('btnAnalyze').disabled = (G.mode === 'analysis' && !G.back) || !!retry;
   $('btnAnalyze').textContent = G.mode === 'analysis' && G.back ? '← Back to game' : 'Analyze';
-  $('btnResign').disabled = !!G.result || G.mode === 'analysis' || reviewing;
-  $('btnOfferDraw').disabled = !!G.result || G.mode === 'analysis' || reviewing || thinking;
+  $('btnResign').disabled = !!G.result || G.mode === 'analysis' || reviewing || !!retry;
+  $('btnOfferDraw').disabled = !!G.result || G.mode === 'analysis' || reviewing || thinking || !!retry;
 }
 function boardAtViewAt(n) { const c = fromStart(); game.history().slice(0, n).forEach(s => c.move(s)); return c.fen(); }
 function setView(v) {
+  retry = null; pendingMove = null;
   const n = game.history().length;
   view = v === null || v >= n ? null : Math.max(0, v);
   renderPlay();
@@ -862,10 +1130,43 @@ $('navBack').onclick = () => setView((view ?? game.history().length) - 1);
 $('navFwd').onclick = () => view !== null && setView(view + 1);
 $('navEnd').onclick = () => setView(null);
 $('btnUndo').onclick = undo;
-$('lines').onclick = e => { if (e.target.id === 'thrBtn') { showThreat = !showThreat; live = null; renderPlay(); liveAnalysis(); } };
+$('lines').onclick = e => {
+  if (e.target.id === 'thrBtn') { showThreat = !showThreat; live = null; renderPlay(); liveAnalysis(); }
+  else if (e.target.id === 'saveOpBtn') {
+    const hist = game.history();
+    if (hist.length < 2 || G.startFen) return;
+    const name = prompt('Opening line name:', openingName(game) || 'My opening');
+    if (!name?.trim()) return;
+    const colRaw = prompt('Your color (w or b):', G.orient || 'w');
+    if (!colRaw) return;
+    const color = colRaw.trim().toLowerCase().startsWith('b') ? 'b' : 'w';
+    (P.customOpen ??= []).push({ name: name.trim(), color, line: hist.join(' ') });
+    store('pz', P);
+    renderOpenSelect();
+    $('status').textContent = `Saved "${name.trim()}" to Openings`;
+  }
+};
 $('btnHint').onclick = hint;
 $('btnReview').onclick = review;
+$('btnRetryMistakes').onclick = startRetryMistakes;
+$('retryHint').onclick = () => { if (!retry || retry.done || retry.busy) return; retry.hintShown = true; renderPlay(); };
+$('retryBest').onclick = () => {
+  if (!retry || retry.done || retry.busy) return;
+  const item = retry.items[retry.idx];
+  retry.showBest = true; retry.msg = `Best move: ${item.bestSan} (instead of ${item.playedSan})`; renderPlay();
+};
+$('retrySkip').onclick = () => { if (!retry || retry.done || retry.busy) return; loadRetryItem(retry.idx + 1); renderPlay(); };
+$('retryExit').onclick = () => { retry = null; renderPlay(); };
+const OVERLAY_ORDER = ['', 'hanging', 'control'];
+$('btnOverlay').onclick = () => {
+  S.overlay = OVERLAY_ORDER[(OVERLAY_ORDER.indexOf(S.overlay) + 1) % OVERLAY_ORDER.length];
+  $('sOverlay').value = S.overlay;
+  applySettings(); renderPlay();
+};
+$('btnConfirmOk').onclick = () => { if (!pendingMove) return; const m = pendingMove; pendingMove = null; userMove(m); };
+$('btnConfirmNo').onclick = () => { pendingMove = null; renderPlay(); };
 $('btnAnalyze').onclick = () => { // analysis board from this game; the button then returns to the game
+  retry = null; pendingMove = null;
   if (G.back) { // back to the game; if you tried moves in analysis, offer to keep them as a saved game
     const bk = new Chess(G.startFen || undefined);
     if (G.back.pgn) bk.loadPgn(G.back.pgn);
@@ -928,8 +1229,22 @@ setInterval(() => {
 
 // new game dialog
 const dlg = $('newDlg');
+function beatenBots() {
+  const st = load('stats', {}), s = new Set();
+  for (let l = 1; l <= 10; l++) if (st[l]?.w > 0) s.add(l);
+  return s;
+}
+function paintBotLevel(l) {
+  const beaten = beatenBots();
+  $('ngLevelTxt').textContent = botName(l) + (beaten.has(l) ? ' ★ Beaten' : '');
+  $('ngLadder').textContent = `Bot ladder: ${beaten.size} / 10 beaten`;
+  const next = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].find(x => !beaten.has(x));
+  $('ngNextBot').disabled = !next;
+}
 function paintDlg() {
   $('ngBotOpts').style.display = S.mode === 'bot' ? '' : 'none';
+  $('ngTabletopRow').style.display = S.mode === 'friend' ? '' : 'none';
+  $('ngOddsWrap').style.display = S.mode === 'analysis' ? 'none' : '';
   $('ngClockRow').style.display = S.mode === 'analysis' ? 'none' : '';
 }
 function seg(id, key) {
@@ -940,7 +1255,9 @@ function seg(id, key) {
 }
 $('btnNew').onclick = () => {
   seg('ngMode', 'mode'); seg('ngColor', 'color'); paintDlg();
-  $('ngLevel').value = S.level; $('ngLevelTxt').textContent = botName(S.level);
+  $('ngLevel').value = S.level; paintBotLevel(S.level);
+  $('ngTabletop').checked = !!S.tabletop;
+  $('ngOdds').value = ''; $('ngMinW').value = ''; $('ngMinB').value = '';
   $('ngClock').textContent = clockLabel(clockSetting()); $('ngErr').textContent = '';
   dlg.showModal();
 };
@@ -948,31 +1265,84 @@ $('ngPreset').onchange = e => { // practice positions: you play the side to move
   $('ngFen').value = e.target.value;
   if (e.target.value) { S.color = new Chess(e.target.value).turn(); if (S.mode === 'analysis') S.mode = 'bot'; seg('ngMode', 'mode'); seg('ngColor', 'color'); paintDlg(); }
 };
-$('ngLevel').oninput = e => { $('ngLevelTxt').textContent = botName(+e.target.value); };
+$('ngLevel').oninput = e => paintBotLevel(+e.target.value);
+$('ngNextBot').onclick = () => {
+  const beaten = beatenBots(), next = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].find(x => !beaten.has(x));
+  if (next) { $('ngLevel').value = next; paintBotLevel(next); }
+};
+$('ngEditor').onclick = () => {
+  const initialFen = $('ngFen').value.trim() || game.fen();
+  dlg.close();
+  openBoardEditor({
+    initialFen,
+    pieceSrc,
+    onApply: ({ fen, mode }) => newGame({ mode, level: S.level, color: mode === 'bot' ? new Chess(fen).turn() : 'w', fen }),
+  });
+};
 $('ngCancel').onclick = () => dlg.close();
 $('ngStart').onclick = () => {
-  const fen = $('ngFen').value.trim();
+  let fen = $('ngFen').value.trim();
   if (fen) { try { new Chess(fen); } catch (e) { $('ngErr').textContent = 'That FEN is not a valid position.'; return; } }
+  if (S.mode !== 'analysis' && $('ngOdds').value) {
+    const [side, piece] = $('ngOdds').value.split(':');
+    fen = applyOdds(fen, side, piece);
+  }
+  let timeOdds = null;
+  if (S.mode !== 'analysis') {
+    const mw = +$('ngMinW').value, mb = +$('ngMinB').value;
+    if (mw > 0 || mb > 0) {
+      const base = clockSetting(), defMin = base ? base.base / 60000 : 10;
+      timeOdds = { times: [(mw > 0 ? Math.min(180, mw) : defMin) * 60000, (mb > 0 ? Math.min(180, mb) : defMin) * 60000], inc: base ? base.inc : 0 };
+    }
+  }
   S.level = +$('ngLevel').value; applySettings();
   const color = S.color === 'r' ? (Math.random() < .5 ? 'w' : 'b') : S.color;
+  const tabletop = S.mode === 'friend' ? $('ngTabletop').checked : false;
   dlg.close();
-  newGame({ mode: S.mode, level: S.level, color, fen });
+  newGame({ mode: S.mode, level: S.level, color, fen, tabletop, timeOdds });
 };
 
-// ---------- saved games + stats ----------
+// ---------- saved games + recent + stats ----------
+let rFilter = 'all';
+function renderRecent() {
+  const rec = load('recent', []), q = $('rSearch').value.trim().toLowerCase();
+  const shown = rec.filter(g => (rFilter === 'all' || g.outcome === rFilter) && (!q || `${g.name} ${g.opening || ''} ${g.result?.text || ''} ${g.date}`.toLowerCase().includes(q)));
+  $('rlist').innerHTML = shown.length ? shown.map(g => `<div class="item"><div><b>${esc(g.name)}</b>${g.acc != null ? ` · <span class="muted">${g.acc}% acc</span>` : ''}<div class="muted">${esc(g.date)} · ${g.moves} moves · ${esc(g.result?.text ?? '')}${g.opening ? ` · ${esc(g.opening)}` : ''}</div></div>
+    <button data-open="${esc(g.id)}">Open</button><button data-del="${esc(g.id)}">Delete</button></div>`).join('') : `<div class="muted">${rec.length ? 'No matching games.' : 'Finished games appear here automatically.'}</div>`;
+}
 function renderGames() {
   const list = load('saved', []);
-  $('glist').innerHTML = list.length ? list.map((g, i) => `<div class="item"><div><b>${esc(g.name)}</b><div class="muted">${g.date} · ${g.moves} moves · ${g.result?.text ?? 'in progress'}</div></div>
-    <button data-open="${i}">Open</button><button data-del="${i}">Delete</button></div>`).join('') : '<div class="muted">No saved games yet.</div>';
-  const st = load('stats', {}), rows = Object.keys(st).sort((a, b) => a - b).map(l => {
+  $('glist').innerHTML = '<div class="big" style="margin-bottom:4px">Saved games</div>' + (list.length ? list.map((g, i) => `<div class="item"><div><b>${esc(g.name)}</b><div class="muted">${esc(g.date)} · ${g.moves} moves · ${esc(g.result?.text ?? 'in progress')}</div></div>
+    <button data-open="${i}">Open</button><button data-del="${i}">Delete</button></div>`).join('') : '<div class="muted">No saved games yet.</div>');
+  renderRecent();
+  const st = load('stats', {}), beaten = beatenBots(), rows = Object.keys(st).sort((a, b) => a - b).map(l => {
     const r = st[l], n = r.w + r.l + r.d;
-    return `<tr><td>${botName(l)}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${Math.round((r.w + r.d / 2) / n * 100)}%</td></tr>`;
+    return `<tr><td>${botName(l)}${beaten.has(+l) ? ' <span class="ok">★</span>' : ''}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${Math.round((r.w + r.d / 2) / n * 100)}%</td></tr>`;
   }).join('');
   const tot = P.solved + P.failed;
+  const pTrend = renderTrendSvg(P.ratingHist, { color: '#2f7d4f' });
+  const aTrend = renderTrendSvg(load('accHist', []), { color: '#1e88e5', min: 0, max: 100, unit: '%' });
   $('stats').innerHTML = `<div class="big">Stats</div>
     <p class="muted">Puzzle rating <b>${Math.round(P.rating)}</b> · solved first try ${P.solved} of ${tot}${tot ? ` (${Math.round(P.solved / tot * 100)}%)` : ''} · best streak ${P.best}</p>
-    ${rows ? `<table><tr><th>Computer</th><th>Won</th><th>Draw</th><th>Lost</th><th>Score</th></tr>${rows}</table>` : '<div class="muted">Finish a game against the computer to see your record.</div>'}`;
+    <p class="muted">Bot ladder: <b>${beaten.size} / 10</b> beaten</p>
+    ${rows ? `<table><tr><th>Computer</th><th>Won</th><th>Draw</th><th>Lost</th><th>Score</th></tr>${rows}</table>` : '<div class="muted">Finish a game against the computer to see your record.</div>'}
+    ${pTrend ? `<div class="muted" style="margin-top:10px">Puzzle rating trend</div>${pTrend}` : ''}
+    ${aTrend ? `<div class="muted" style="margin-top:10px">Game accuracy trend</div>${aTrend}` : ''}`;
 }
+$('rFilter').onclick = e => {
+  const f = e.target.dataset.f; if (!f) return;
+  rFilter = f; $('rFilter').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
+  renderRecent();
+};
+$('rSearch').oninput = renderRecent;
+$('rlist').onclick = e => {
+  const rec = load('recent', []), { open, del } = e.target.dataset;
+  if (open !== undefined) { const g = rec.find(x => x.id === open); if (g) { restore(structuredClone(g.state)); show('play'); } }
+  if (del !== undefined) {
+    const i = rec.findIndex(x => x.id === del);
+    if (i >= 0 && confirm(`Delete "${rec[i].name}"?`)) { rec.splice(i, 1); store('recent', rec); renderRecent(); }
+  }
+};
 $('glist').onclick = e => {
   const list = load('saved', []), { open, del } = e.target.dataset;
   if (open !== undefined) { restore(structuredClone(list[open].state)); show('play'); }
@@ -1011,7 +1381,7 @@ $('btnPgn').onclick = async () => {
 // ---------- puzzles ----------
 const CATS = { mateIn1: 'Mate in 1', mateIn2: 'Mate in 2', mateIn3: 'Mate in 3', fork: 'Fork', pin: 'Pin', skewer: 'Skewer',
   discoveredAttack: 'Discovered attack', hangingPiece: 'Hanging piece', sacrifice: 'Sacrifice', endgame: 'Endgame', mixed: 'Mixed',
-  missed: 'My mistakes', rush: 'Puzzle Rush ⏱', daily: 'Daily ☀', openings: 'Openings 📖' };
+  missed: 'My mistakes', rush: 'Puzzle Rush ⏱', daily: 'Daily ☀', openings: 'Openings 📖', coords: 'Coords 🎯' };
 // opening trainer lines: [name, your color, moves]
 const OPEN_LINES = [['Italian Game', 'w', 'e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+'], ['Ruy Lopez', 'w', 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3'],
   ['Scotch Game', 'w', 'e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6'], ["Queen's Gambit Declined", 'w', 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3'],
@@ -1023,15 +1393,96 @@ const localDate = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA'); /
 const mateN = cat => +(cat.match(/^mateIn(\d)$/)?.[1] || 0);
 const GEN_RATING = { 1: 900, 2: 1300, 3: 1700 }; // rough rating for engine-made puzzles
 let PUZ = null, pz = null, pzCat = 'mateIn1', pzToken = 0;
-const P = Object.assign({ rating: 1000, games: 0, done: {}, solved: 0, failed: 0, streak: 0, best: 0, missed: [], rushBest: 0, open: {}, daily: null, dailyStreak: 0 }, load('pz', {}));
+const P = Object.assign({ rating: 1000, games: 0, done: {}, solved: 0, failed: 0, streak: 0, best: 0, missed: [], rushBest: 0, open: {}, customOpen: [], coordBest: 0, daily: null, dailyStreak: 0 }, load('pz', {}));
 delete P.idx; // old progress format
-$('opSel').innerHTML = OPEN_LINES.map(([n, c], i) => `<option value="${i}">${n} (as ${colorName(c)})</option>`).join('');
-$('opSel').onchange = () => nextPuzzle();
+function allOpenLines() {
+  return [...OPEN_LINES.map(([name, color, line]) => ({ name, color, line, custom: false })), ...(P.customOpen || []).map((o, idx) => ({ ...o, custom: true, idx }))];
+}
+function updateOpDel() {
+  const cur = allOpenLines()[+$('opSel').value];
+  $('opDel').style.display = cur?.custom ? '' : 'none';
+}
+function renderOpenSelect(selectIdx) {
+  const lines = allOpenLines(), prev = selectIdx ?? (+$('opSel').value || 0);
+  $('opSel').innerHTML = lines.map((o, i) => `<option value="${i}">${esc(o.name)}${o.custom ? ' ★' : ''} (as ${colorName(o.color)})</option>`).join('');
+  $('opSel').value = String(Math.min(Math.max(0, prev), lines.length - 1));
+  updateOpDel();
+}
+renderOpenSelect(0);
+$('opSel').onchange = () => { updateOpDel(); nextPuzzle(); };
+$('opAdd').onclick = () => {
+  const name = prompt('Opening line name:');
+  if (!name?.trim()) return;
+  const colRaw = prompt('Your color (w or b):', 'w');
+  if (!colRaw) return;
+  const color = colRaw.trim().toLowerCase().startsWith('b') ? 'b' : 'w';
+  const raw = prompt('Moves in SAN (space-separated, e.g. e4 e5 Nf3 Nc6 Bb5):');
+  if (!raw?.trim()) return;
+  const tokens = raw.trim().replace(/\d+\.+/g, '').trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) { alert('Please enter at least one move.'); return; }
+  const c = new Chess(), clean = [];
+  for (const t of tokens) { try { clean.push(c.move(t).san); } catch { alert(`Invalid move: ${t}`); return; } }
+  (P.customOpen ??= []).push({ name: name.trim(), color, line: clean.join(' ') });
+  store('pz', P);
+  renderOpenSelect(allOpenLines().length - 1);
+  nextPuzzle();
+};
+$('opDel').onclick = () => {
+  const cur = allOpenLines()[+$('opSel').value];
+  if (!cur?.custom || !confirm(`Delete custom opening "${cur.name}"?`)) return;
+  P.customOpen.splice(cur.idx, 1);
+  store('pz', P);
+  renderOpenSelect(0);
+  nextPuzzle();
+};
 $('pzType').innerHTML = Object.entries(CATS).map(([k, v]) => `<button data-c="${k}" class="${k === pzCat ? 'on' : ''}">${v}</button>`).join('');
-const pzBoard = new Board($('pzBoard'), {
-  canPick: sq => { const p = pz?.chess.get(sq); return pz?.state === 'play' && p && p.color === pz.player; },
-  onMove: m => pzUserMove(m),
+let coordOrient = 'w', coordFlash = null, coordFlashTimer = null;
+const coordBoardPos = new Chess();
+function renderCoord(snap = coordDrill.getState()) {
+  $('opRow').style.display = 'none';
+  $('pzFlip').style.display = '';
+  $('pzHint').disabled = $('pzSolution').disabled = true;
+  $('pzNext').textContent = snap.running ? 'Restart' : 'Start';
+  pzBoard.set(coordBoardPos, { orient: coordOrient, hideCoords: true, flash: coordFlash });
+  const secs = Math.ceil(snap.leftMs / 1000);
+  if (snap.running) {
+    $('pzMsg').innerHTML = `Tap <b>${snap.target}</b>`;
+    $('pzInfo').textContent = `⏱ ${secs}s · Score ${snap.score} · Misses ${snap.misses} · Best ${P.coordBest}`;
+  } else if (snap.leftMs === 0 && snap.target) {
+    $('pzMsg').textContent = `Time's up! Score ${snap.score} (Best: ${P.coordBest})`;
+    $('pzInfo').textContent = `Hits ${snap.score} · Misses ${snap.misses} · Tap Start to play again.`;
+  } else {
+    $('pzMsg').textContent = 'Board Coordinate Trainer';
+    $('pzInfo').textContent = `Tap squares as fast as you can (30s) · Best ${P.coordBest}`;
+  }
+  renderPzStats();
+}
+const coordDrill = createCoordDrill({
+  durationMs: 30000,
+  onTick: () => { if (pzCat === 'coords') renderCoord(); },
+  onState: snap => { if (pzCat === 'coords') renderCoord(snap); },
+  onEnd: snap => {
+    P.coordBest = Math.max(P.coordBest, snap.score);
+    store('pz', P);
+    sound.end();
+    if (pzCat === 'coords') renderCoord(snap);
+  },
 });
+const pzBoard = new Board($('pzBoard'), {
+  canPick: sq => { if (pzCat === 'coords') return false; const p = pz?.chess.get(sq); return pz?.state === 'play' && p && p.color === pz.player; },
+  onMove: m => pzUserMove(m),
+  onTap: sq => {
+    if (pzCat !== 'coords') return;
+    const res = coordDrill.tap(sq);
+    if (!res) return;
+    res === 'hit' ? sound.good() : sound.bad();
+    clearTimeout(coordFlashTimer);
+    coordFlash = { sq, ok: res === 'hit' };
+    renderCoord();
+    coordFlashTimer = setTimeout(() => { coordFlash = null; if (pzCat === 'coords') renderCoord(); }, 250);
+  },
+});
+$('pzFlip').onclick = () => { coordOrient = other(coordOrient); if (pzCat === 'coords') renderCoord(); };
 
 const puzzleAt = (cat, i) => ({ cat, i, fen: PUZ[cat][i][0], moves: PUZ[cat][i][1].split(' '), rating: PUZ[cat][i][2], label: `Lichess puzzle · rating ${PUZ[cat][i][2]}` });
 // unsolved puzzle with rating closest to yours (random among the 10 nearest)
@@ -1055,9 +1506,9 @@ function dailyPuzzle() { // same puzzle for everyone on a given day, picked from
   return { ...puzzleAt(cat, i), daily: d, label: `Daily puzzle · ${d}${P.daily === d ? ' · already solved ✓' : ''} · day streak ${P.dailyStreak}` };
 }
 function openingPuzzle() {
-  const [name, color, line] = OPEN_LINES[+$('opSel').value], c = new Chess();
-  return { cat: 'openings', opening: name, fen: c.fen(), moves: line.split(' ').map(san => c.move(san).lan), player: color,
-    label: `${name} · you play ${colorName(color)} · learned ${P.open[name] || 0}×` };
+  const lines = allOpenLines(), o = lines[+$('opSel').value] || lines[0], c = new Chess();
+  return { cat: 'openings', opening: o.name, fen: c.fen(), moves: o.line.split(/\s+/).filter(Boolean).map(san => c.move(san).lan), player: o.color,
+    label: `${o.name} · you play ${colorName(o.color)} · learned ${P.open[o.name] || 0}×` };
 }
 // Puzzle Rush: 3 minutes, puzzles get harder, 3 mistakes and it's over. Pauses when you leave it.
 let rush = load('rush', null), rushTimer;
@@ -1089,11 +1540,14 @@ function endRush() {
 async function nextPuzzle() {
   pz = null;
   const my = ++pzToken;
+  if (pzCat === 'coords') { renderCoord(); return; }
+  $('pzFlip').style.display = 'none';
   PUZ ??= await (await fetch('puzzles.json')).json();
   if (my !== pzToken) return;
   const inRush = pzCat === 'rush';
   if (inRush) rush ? resumeRush() : startRush();
-  $('opSel').style.display = pzCat === 'openings' ? '' : 'none';
+  $('opRow').style.display = pzCat === 'openings' ? '' : 'none';
+  if (pzCat === 'openings') updateOpDel();
   if (pzCat === 'missed' && !P.missed.length) { $('pzMsg').textContent = 'No mistakes to review 🎉'; $('pzInfo').textContent = 'Puzzles you get wrong show up here for another try.'; renderPzStats(); return; }
   const cat = pzCat === 'mixed' || pzCat === 'rush' ? Object.keys(PUZ)[Math.floor(Math.random() * Object.keys(PUZ).length)] : pzCat === 'missed' ? P.missed[0][0] : pzCat;
   let p = pzCat === 'missed' ? { ...puzzleAt(...P.missed[0]), missed: true } : pzCat === 'daily' ? dailyPuzzle() : pzCat === 'openings' ? openingPuzzle() : pickPuzzle(cat, inRush ? rush.rating : P.rating);
@@ -1134,7 +1588,10 @@ function pzFail() {
 }
 function rate(won) { // Elo update against the puzzle's rating
   const exp = 1 / (1 + 10 ** ((pz.rating - P.rating) / 400)), k = P.games < 20 ? 40 : 20;
-  P.rating = Math.max(100, P.rating + k * ((won ? 1 : 0) - exp)); P.games++; store('pz', P);
+  P.rating = Math.max(100, P.rating + k * ((won ? 1 : 0) - exp)); P.games++;
+  (P.ratingHist ??= []).push(Math.round(P.rating));
+  if (P.ratingHist.length > 50) P.ratingHist.splice(0, P.ratingHist.length - 50);
+  store('pz', P);
 }
 async function pzUserMove(m) {
   const want = pz.moves[pz.step], mv = pz.chess.move(m);
@@ -1204,10 +1661,12 @@ async function pzShowSolution() {
 function renderPzStats() {
   const tot = P.solved + P.failed, done = c => (P.done[c] || []).length;
   $('pzStats').innerHTML = `Rating: <b>${Math.round(P.rating)}</b> · Solved first try: <b>${P.solved}</b> of ${tot} · Streak: <b>${P.streak}</b> · Best: <b>${P.best}</b><br>` +
-    (PUZ?.[pzCat] ? `${CATS[pzCat]}: ${done(pzCat)} of ${PUZ[pzCat].length} done · ` : '') + `Mistakes to retry: ${P.missed.length} · Rush best: ${P.rushBest} · Daily streak: ${P.dailyStreak}`;
+    (PUZ?.[pzCat] ? `${CATS[pzCat]}: ${done(pzCat)} of ${PUZ[pzCat].length} done · ` : '') + `Mistakes to retry: ${P.missed.length} · Rush best: ${P.rushBest} · Coords best: ${P.coordBest} · Daily streak: ${P.dailyStreak}`;
 }
 function renderPz() {
   renderPzStats();
+  if (pzCat === 'coords') { renderCoord(); return; }
+  $('pzFlip').style.display = 'none';
   if (!pz) return;
   pzBoard.set(pz.chess, { orient: pz.player, last: pz.last, hint: pz.hint, anim: true });
   $('pzHint').disabled = $('pzSolution').disabled = pz.state !== 'play' || !!pz.rush;
@@ -1216,12 +1675,14 @@ function renderPz() {
 $('pzType').onclick = e => {
   const c = e.target.dataset.c; if (!c) return;
   pauseRush();
+  if (pzCat === 'coords' && c !== 'coords') { coordDrill.stop(); coordFlash = null; }
   pzCat = c; $('pzType').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.c === c));
   nextPuzzle();
 };
 $('pzHint').onclick = () => { if (pz?.state === 'play') { pzFail(); pz.hint = pz.moves[pz.step].slice(0, 2); renderPz(); } };
 $('pzSolution').onclick = pzShowSolution;
 $('pzNext').onclick = () => {
+  if (pzCat === 'coords') { coordFlash = null; coordDrill.start(); return; }
   if (pz?.rush && rush && pz.state !== 'done') { rush.strikes++; if (rush.strikes >= 3) return endRush(); } // skipping in Rush costs a life
   else if (pz && pz.state !== 'done') { P.streak = 0; pzAdvance(); }
   nextPuzzle();
@@ -1282,8 +1743,11 @@ function show(tab) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === tab));
   if (tab === 'games') renderGames();
-  if (tab !== 'puzzles') pauseRush();
-  if (tab === 'puzzles') { if (pzCat === 'rush') resumeRush(); pz ? (renderPz(), runGenerator()) : nextPuzzle(); }
+  if (tab !== 'puzzles') { pauseRush(); coordDrill.stop(); coordFlash = null; }
+  if (tab === 'puzzles') {
+    if (pzCat === 'coords') renderCoord();
+    else { if (pzCat === 'rush') resumeRush(); pz ? (renderPz(), runGenerator()) : nextPuzzle(); }
+  }
   if (tab === 'play') renderPlay();
   if (tab === 'more') import('./extras.js').then(m => m.open($('more')));
 }
@@ -1319,7 +1783,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.ready.then(check);
 } else $('offline').textContent = '';
 
-window.__test = { engine, get game() { return game; }, get G() { return G; }, newGame, material, P, findPuzzle, review, botChoose, verdict, CHECK_DEPTH, LEVELS };
+window.__test = { engine, get game() { return game; }, get G() { return G; }, get retry() { return retry; }, get pendingMove() { return pendingMove; }, get hintState() { return hintState; }, S, newGame, material, P, findPuzzle, review, botChoose, verdict, CHECK_DEPTH, LEVELS, openBoardEditor, coordDrill, setView, renderGames, allOpenLines };
 </script>
 </body>
 </html>
