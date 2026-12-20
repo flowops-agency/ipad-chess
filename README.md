@@ -11,9 +11,11 @@ Play vs. 10 named computer opponents (Stockfish) or a friend on one iPad, analys
 Updates: when the iPad is online and you open the app, it picks up the new version (bump `VERSION` in `sw.js` when publishing).
 
 ## Files
-- `index.html` – the chess app
-- `extras.js` – the More tab (games, reader with bookmarks and search, notes, backup), loaded on demand. Backup = one file with settings, letters, notes, games, chats and books (More → Backup)
-- `write.js` – Handwriting (your letters → PDF; built-in shapes for digits and - ( ) : , . until taught; letter, word and line gap sliders) and Chat (No links toggle); self-check: `node tools/test_write.mjs`
+- `index.html` – the chess app (with live material advantage bar, retry mistakes, hanging/control overlays, two-step hints, tabletop & odds modes, custom opening lines, bot ladder, auto-saved recent games, trend charts, move confirmation, spoken moves)
+- `chess-coach.js`, `board-editor.js` – chess coaching overlays, odds, offline voice, trend charts, visual board editor, coordinate trainer
+- `extras.js` – the More tab (Connect Four, Checkers, Sudoku with pencil marks/undo, 2048 with undo, Minesweeper, EPUB/PDF/TXT reader with TOC/scrubber/themes/quote handoff, notes with tags/checklists/handoffs, backup with freshness/breakdown/letters-only export), loaded on demand
+- `study-tools.js`, `studio-tools.js`, `more-games.js` – Flashcards (SM-2), Scientific Calculator & Unit Converter, Pomodoro/Stopwatch, Periodic Table & Formulas, Apple Pencil Sketchpad, Photo-to-PDF & PDF Page Extractor, Timetable & Homework Planner, Nonogram, Reversi
+- `write.js` – Handwriting (per-letter variation, long-word wrap, margin line, extra inks, stroke undo, drafts, PDF) and Chat (threads, Copy/Notes/Flashcards, Markdown tables & math); self-check: `node tools/test_write.mjs`
 - `pdfjs/` – pdf.js 6.5 legacy build (runs on older Safari) for PDFs in the reader (Apache-2.0, see `pdfjs/LICENSE.txt`)
 - Chat needs the relay on handem.tech: `/opt/ipad-chat/relay.mjs`, service `ipad-chat-relay`, nginx `/chat-api/`, password + key in `/etc/ipad-chat.env` (never in this public repo)
 - `chess.js` – chess rules (chess.js 1.4, BSD-2)

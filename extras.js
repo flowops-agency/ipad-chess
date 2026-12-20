@@ -1,4 +1,4 @@
-// "More" tab: offline games (Connect Four, Checkers, Sudoku, 2048, Minesweeper), e-book reader (EPUB/PDF/TXT), notes, handwriting, chat, Orca/Telegram links.
+// "More" tab: offline games, e-book reader (EPUB/PDF/TXT), notes, handwriting, chat, study/studio tools, backup, Orca/Telegram links.
 // Loaded on demand by index.html. Everything is saved on the iPad.
 export const load = (k, d) => { try { return JSON.parse(localStorage.getItem('chess.x.' + k)) ?? d; } catch { return d; } };
 export const store = (k, v) => localStorage.setItem('chess.x.' + k, JSON.stringify(v));
@@ -8,7 +8,9 @@ const later = fn => setTimeout(fn, 30); // let the screen update before heavy th
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 const CSS = `
-#xNav button { padding:7px 10px; font-size:14px; }
+#xNav { display:flex; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; gap:5px; padding-bottom:2px; scrollbar-width:none; margin:0; flex:none; }
+#xNav::-webkit-scrollbar { display:none; }
+#xNav button { flex:0 0 auto; padding:7px 11px; font-size:14px; }
 #xView { flex:1; min-height:0; container-type:size; display:flex; flex-direction:column; gap:10px; }
 .xbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
 .xbar .grow { flex:1; }
@@ -20,10 +22,14 @@ const CSS = `
 .ck div { background:var(--light); position:relative; } .ck .dk { background:var(--dark); }
 .ck .pc::after { content:attr(data-k); position:absolute; inset:10%; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:calc(var(--bs) / 20); box-shadow:0 3px 0 #0005; }
 .ck .h::after { background:#d32f2f; } .ck .a::after { background:#212121; color:#fff; }
-.ck .sel { box-shadow:0 0 0 4px #4caf50 inset; } .ck .dot::before { content:""; position:absolute; inset:38%; border-radius:50%; background:#4caf50aa; }
+.ck .dot::before { content:""; position:absolute; inset:38%; border-radius:50%; background:#4caf50aa; }
 .ck .last { box-shadow:0 0 0 3px #ffeb3b inset; }
-.sd { grid-template:repeat(9,1fr)/repeat(9,1fr); gap:0; border:2px solid var(--text); --bs:min(100cqw, calc(100cqh - 140px)); }
-.sd div { display:flex; align-items:center; justify-content:center; font-size:calc(var(--bs) / 16); border:1px solid var(--line); background:var(--panel); }
+.ck .must { box-shadow:0 0 0 3px #ff9800 inset; }
+.ck .sel { box-shadow:0 0 0 4px #4caf50 inset; }
+.sd { grid-template:repeat(9,1fr)/repeat(9,1fr); gap:0; border:2px solid var(--text); --bs:min(100cqw, calc(100cqh - 150px)); }
+.sd > div { display:flex; align-items:center; justify-content:center; font-size:calc(var(--bs) / 16); border:1px solid var(--line); background:var(--panel); position:relative; }
+.sd .sd-notes { display:grid; grid-template:repeat(3,1fr)/repeat(3,1fr); width:100%; height:100%; padding:1px; font-size:calc(var(--bs) / 36); line-height:1; color:var(--muted); pointer-events:none; }
+.sd .sd-notes span { display:flex; align-items:center; justify-content:center; }
 .sd .r3 { border-right:2px solid var(--text); } .sd .b3 { border-bottom:2px solid var(--text); }
 .sd .given { font-weight:700; } .sd .user { color:#1e88e5; } .sd .bad { color:#e53935; background:#e5393522; }
 .sd .rel { background:#1e88e514; } .sd .same { background:#1e88e533; } .sd .cur { background:#1e88e566; }
@@ -36,11 +42,26 @@ const CSS = `
 .xsplit { flex:1; min-height:0; display:flex; gap:10px; }
 .xlist { width:240px; flex:none; overflow-y:auto; }
 @container (max-width:600px) { .xsplit { flex-direction:column; } .xlist { width:auto; max-height:30%; } }
-.xlist .it { padding:10px; border-bottom:1px solid var(--line); } .xlist .it.on { background:var(--accent); color:#fff; border-radius:8px; }
-.xlist .it small { display:block; opacity:.7; }
+.xlist .it { padding:10px; border-bottom:1px solid var(--line); cursor:pointer; } .xlist .it.on { background:var(--accent); color:#fff; border-radius:8px; }
+.xlist .it small { display:block; opacity:.75; margin-top:2px; }
+.nt-tag { display:inline-block; padding:1px 6px; border-radius:999px; font-size:11px; background:var(--line); color:var(--text); font-weight:600; }
+.xlist .it.on .nt-tag { background:#fff3; color:#fff; }
 .xedit { flex:1; display:flex; flex-direction:column; gap:8px; min-height:0; }
 .xedit textarea { flex:1; resize:none; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); -webkit-user-select:text; user-select:text; }
+.nt-head { display:flex; gap:6px; align-items:center; }
+.nt-chk { flex:1; overflow-y:auto; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; gap:6px; -webkit-user-select:text; user-select:text; }
+.nt-chk-row { display:flex; align-items:flex-start; gap:8px; cursor:pointer; line-height:1.45; }
+.nt-chk-row input { width:18px; height:18px; margin-top:2px; accent-color:var(--accent); flex:none; }
+.nt-chk-row.done span { text-decoration:line-through; opacity:.6; }
+.nt-chk-txt { line-height:1.45; white-space:pre-wrap; }
+.nt-foot { font-size:12px; color:var(--muted); text-align:right; }
 .rd { flex:1; min-height:0; overflow:hidden; background:var(--panel); border-radius:10px; padding:20px 28px; line-height:1.6; touch-action:none; -webkit-user-select:none; user-select:none; }
+.rd.th-sepia { background:#f5ecd7; color:#3b2f1e; }
+.rd.th-dark { background:#18191c; color:#e6e6e6; }
+.rd.th-dark .pdfin canvas { filter:invert(.9) hue-rotate(180deg); }
+.rd.rd-sel { user-select:text; -webkit-user-select:text; touch-action:auto; }
+.rd.rd-sel * { user-select:text; -webkit-user-select:text; }
+.rdqbar { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px 10px; }
 .rd.pdfm { padding:8px; } #rdc { height:100%; }
 #rdc.txt { overflow:hidden; column-gap:48px; column-fill:auto; } #rdc.txt img, #rdc.txt svg { max-width:100%; max-height:var(--h); height:auto; object-fit:contain; break-inside:avoid; }
 #rdc.txt { text-align:justify; -webkit-hyphens:auto; hyphens:auto; }
@@ -52,6 +73,12 @@ const CSS = `
 #xView.rdfs .rd { border-radius:0; } #xView.rdfs .rdbar { display:none; }
 #xView.rdfs.bars .rdbar { display:flex; position:absolute; left:8px; right:8px; z-index:2; background:var(--bg); padding:8px; border-radius:12px; box-shadow:0 2px 12px #0004; }
 #xView.rdfs .rdtop { top:max(8px, env(safe-area-inset-top)); } #xView.rdfs .rdbot { bottom:max(8px, env(safe-area-inset-bottom)); }
+#xView.rdfs .rdqbar { position:absolute; left:8px; right:8px; top:max(56px, calc(env(safe-area-inset-top) + 48px)); z-index:3; background:var(--bg); box-shadow:0 2px 12px #0004; }
+.bk-wrap { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding-bottom:8px; }
+.bk-card { padding:16px; display:grid; gap:12px; max-width:640px; width:100%; align-content:start; }
+.bk-rows { display:grid; gap:4px; font-size:14px; font-variant-numeric:tabular-nums; }
+.bk-row { display:flex; justify-content:space-between; gap:12px; padding:4px 0; border-bottom:1px solid var(--line); }
+.bk-row:last-child { border-bottom:none; }
 `;
 
 let root, view, current, onLeave;
@@ -62,7 +89,8 @@ export function open(el) {
   root.insertAdjacentHTML('beforeend', `<div class="seg" id="xNav">${[...APPS.keys()].map(n => `<button data-a="${n}">${n}</button>`).join('')}<button data-url="https://handem.tech/orca/">Orca ↗</button><button data-url="https://web.telegram.org/">Telegram ↗</button></div><div id="xView"></div>`);
   view = root.querySelector('#xView');
   root.querySelector('#xNav').onclick = e => { // data-url: online-only sites, opened in their own tab so their logins stay
-    const { a, url } = e.target.dataset;
+    const btn = e.target.closest('button'); if (!btn) return;
+    const { a, url } = btn.dataset;
     if (url) window.open(url, '_blank'); else if (a) show(a);
   };
   show(load('app', 'Connect Four'));
@@ -70,11 +98,15 @@ export function open(el) {
 export function show(name) {
   onLeave?.(); onLeave = null;
   current = name; store('app', name);
-  root.querySelectorAll('#xNav button').forEach(b => b.classList.toggle('on', b.dataset.a === name));
+  root.querySelectorAll('#xNav button').forEach(b => {
+    const on = b.dataset.a === name;
+    b.classList.toggle('on', on);
+    if (on) b.scrollIntoView?.({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  });
   view.innerHTML = ''; view.onclick = null;
   (APPS.get(name) || connectFour)(view);
 }
-const levelSeg = (levels, cur) => `<span class="seg" style="margin:0">${levels.map((l, i) => `<button data-lv="${i}" class="${i === cur ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+const levelSeg = (levels, cur, id = '') => `<span class="seg" ${id ? `id="${id}"` : ''} style="margin:0">${levels.map((l, i) => `<button data-lv="${i}" class="${i === cur ? 'on' : ''}">${l}</button>`).join('')}</span>`;
 
 // ---------- Connect Four (you = red, computer = yellow; negamax with alpha-beta) ----------
 const C4_LINES = [];
@@ -121,30 +153,50 @@ export function c4best(b, depth) {
   return bestC;
 }
 function connectFour(el) {
-  const DEPTH = [1, 4, 7], st = load('c4', { b: Array(42).fill(0), level: 1, score: [0, 0], over: false });
-  let busy = false;
-  el.innerHTML = `<div class="xbar"><button class="primary" id="c4new">New game</button>${levelSeg(['Easy', 'Medium', 'Hard'], st.level)}<span class="grow"></span><b id="c4msg"></b></div><div class="xboard c4" id="c4b"></div>`;
+  const DEPTH = [1, 4, 7];
+  const st = Object.assign({ b: Array(42).fill(0), level: 1, score: [0, 0], over: false, mode: 'bot', turn: 1 }, load('c4', {}));
+  let busy = false, gen = 0;
+  el.innerHTML = `<div class="xbar"><button class="primary" id="c4new">New game</button><span class="seg" id="c4mode" style="margin:0"><button data-m="bot" class="${st.mode === 'bot' ? 'on' : ''}">vs. Computer</button><button data-m="friend" class="${st.mode === 'friend' ? 'on' : ''}">vs. Friend</button></span>${levelSeg(['Easy', 'Medium', 'Hard'], st.level, 'c4lv')}<span class="grow"></span><b id="c4msg"></b></div><div class="xboard c4" id="c4b"></div>`;
   const render = () => {
     const w = c4winner(st.b);
+    el.querySelector('#c4lv').style.display = st.mode === 'friend' ? 'none' : '';
+    el.querySelectorAll('#c4mode button').forEach(b => b.classList.toggle('on', b.dataset.m === st.mode));
     el.querySelector('#c4b').innerHTML = st.b.map((v, i) => `<div data-c="${i % 7}" class="${v ? 'p' + v : ''} ${w?.line.includes(i) ? 'win' : ''}"></div>`).join('');
-    el.querySelector('#c4msg').textContent = (w ? (w.p === 1 ? 'You win! 🎉' : w.p === 2 ? 'Computer wins' : 'Draw') : busy ? 'Computer is thinking…' : 'Your turn (red)') + ` · ${st.score[0]}:${st.score[1]}`;
+    const msg = w
+      ? (w.p === 0 ? 'Draw' : st.mode === 'friend' ? (w.p === 1 ? 'Red wins! 🎉' : 'Yellow wins! 🎉') : (w.p === 1 ? 'You win! 🎉' : 'Computer wins'))
+      : st.mode === 'friend'
+        ? (st.turn === 1 ? "Red's turn" : "Yellow's turn")
+        : (busy ? 'Computer is thinking…' : 'Your turn (red)');
+    el.querySelector('#c4msg').textContent = msg + ` · ${st.score[0]}:${st.score[1]}`;
     store('c4', st);
   };
   const end = () => { const w = c4winner(st.b); if (w && !st.over) { st.over = true; if (w.p) st.score[w.p - 1]++; } return !!w; };
   el.querySelector('#c4b').onclick = e => {
     const c = e.target.dataset.c; if (c === undefined || busy || st.over) return;
     const i = c4drop(st.b, +c); if (i < 0) return;
+    if (st.mode === 'friend') {
+      st.b[i] = st.turn;
+      if (!end()) st.turn = 3 - st.turn;
+      return render();
+    }
     st.b[i] = 1;
     if (end()) return render();
     busy = true; render();
+    const myGen = gen;
     later(() => {
+      if (myGen !== gen) return;
       const free = C4_ORDER.filter(x => c4drop(st.b, x) >= 0); // easy: sometimes a random column
       const col = st.level === 0 && Math.random() < .3 ? free[Math.floor(Math.random() * free.length)] : c4best(st.b, DEPTH[st.level]);
       st.b[c4drop(st.b, col)] = 2; busy = false; end(); render();
     });
   };
-  el.querySelector('#c4new').onclick = () => { Object.assign(st, { b: Array(42).fill(0), over: false }); render(); };
-  el.querySelector('.seg').onclick = e => { if (e.target.dataset.lv) { st.level = +e.target.dataset.lv; el.querySelectorAll('[data-lv]').forEach(b => b.classList.toggle('on', b === e.target)); render(); } };
+  el.querySelector('#c4new').onclick = () => { gen++; busy = false; Object.assign(st, { b: Array(42).fill(0), over: false, turn: 1 }); render(); };
+  el.querySelector('#c4mode').onclick = e => {
+    const m = e.target.dataset.m;
+    if (m && m !== st.mode) { gen++; busy = false; Object.assign(st, { mode: m, b: Array(42).fill(0), over: false, turn: 1 }); render(); }
+  };
+  el.querySelector('#c4lv').onclick = e => { if (e.target.dataset.lv) { st.level = +e.target.dataset.lv; el.querySelectorAll('#c4lv [data-lv]').forEach(b => b.classList.toggle('on', b === e.target)); render(); } };
+  onLeave = () => { gen++; };
   render();
 }
 
@@ -206,37 +258,65 @@ export function ckBest(b, depth) {
 }
 const ckStart = () => Array.from({ length: 64 }, (_, i) => ((i >> 3) + (i & 7)) % 2 ? (i >> 3) < 3 ? -1 : (i >> 3) > 4 ? 1 : 0 : 0);
 function checkers(el) {
-  const DEPTH = [2, 4, 7], st = load('ck', { b: ckStart(), level: 1, quiet: 0, last: null, result: null });
-  let sel = null, busy = false;
-  el.innerHTML = `<div class="xbar"><button class="primary" id="cknew">New game</button>${levelSeg(['Easy', 'Medium', 'Hard'], st.level)}<span class="grow"></span><b id="ckmsg"></b></div><div class="xboard ck" id="ckb"></div>`;
-  const mine = () => ckLegal(st.b, 1);
+  const DEPTH = [2, 4, 7];
+  const st = Object.assign({ b: ckStart(), level: 1, quiet: 0, last: null, result: null, mode: 'bot', turn: 1 }, load('ck', {}));
+  let sel = null, busy = false, gen = 0;
+  el.innerHTML = `<div class="xbar"><button class="primary" id="cknew">New game</button><span class="seg" id="ckmode" style="margin:0"><button data-m="bot" class="${st.mode === 'bot' ? 'on' : ''}">vs. Computer</button><button data-m="friend" class="${st.mode === 'friend' ? 'on' : ''}">vs. Friend</button></span>${levelSeg(['Easy', 'Medium', 'Hard'], st.level, 'cklv')}<span class="grow"></span><b id="ckmsg"></b></div><div class="xboard ck" id="ckb"></div>`;
+  const activeSide = () => (st.mode === 'friend' ? st.turn : 1);
+  const mine = () => ckLegal(st.b, activeSide());
   const render = () => {
-    const ms = sel === null ? [] : mine().filter(m => m.path[0] === sel), dests = ms.map(m => m.path.at(-1));
-    el.querySelector('#ckb').innerHTML = st.b.map((p, i) => `<div data-i="${i}" class="${((i >> 3) + (i & 7)) % 2 ? 'dk' : ''} ${p ? 'pc ' + (p > 0 ? 'h' : 'a') : ''} ${i === sel ? 'sel' : ''} ${dests.includes(i) ? 'dot' : ''} ${st.last?.includes(i) ? 'last' : ''}" data-k="${Math.abs(p) === 2 ? '♛' : ''}"></div>`).join('');
-    el.querySelector('#ckmsg').textContent = st.result || (busy ? 'Computer is thinking…' : mine().some(m => m.caps.length) ? 'Your turn — you must capture' : 'Your turn (red)');
+    const legal = st.result || busy ? [] : mine();
+    const hasCap = legal.some(m => m.caps.length);
+    const mustFrom = hasCap ? new Set(legal.map(m => m.path[0])) : null;
+    const ms = sel === null ? [] : legal.filter(m => m.path[0] === sel), dests = ms.map(m => m.path.at(-1));
+    el.querySelector('#cklv').style.display = st.mode === 'friend' ? 'none' : '';
+    el.querySelectorAll('#ckmode button').forEach(b => b.classList.toggle('on', b.dataset.m === st.mode));
+    el.querySelector('#ckb').innerHTML = st.b.map((p, i) => `<div data-i="${i}" class="${((i >> 3) + (i & 7)) % 2 ? 'dk' : ''} ${p ? 'pc ' + (p > 0 ? 'h' : 'a') : ''} ${st.last?.includes(i) ? 'last' : ''} ${mustFrom?.has(i) ? 'must' : ''} ${i === sel ? 'sel' : ''} ${dests.includes(i) ? 'dot' : ''}" data-k="${Math.abs(p) === 2 ? '♛' : ''}"></div>`).join('');
+    el.querySelector('#ckmsg').textContent = st.result
+      || (st.mode === 'friend'
+        ? `${st.turn === 1 ? 'Red' : 'Black'} to move${hasCap ? ' — must capture' : ''}`
+        : (busy ? 'Computer is thinking…' : hasCap ? 'Your turn — you must capture' : 'Your turn (red)'));
     store('ck', st);
   };
   const check = side => { // side to move has no moves = lost; 80 moves without a capture = draw
-    if (!ckLegal(st.b, side).length) st.result = side === 1 ? 'Computer wins' : 'You win! 🎉';
-    else if (st.quiet >= 80) st.result = 'Draw (no captures for 40 moves)';
+    if (!ckLegal(st.b, side).length) {
+      st.result = st.mode === 'friend'
+        ? (side === 1 ? 'Black wins! 🎉' : 'Red wins! 🎉')
+        : (side === 1 ? 'Computer wins' : 'You win! 🎉');
+    } else if (st.quiet >= 80) st.result = 'Draw (no captures for 40 moves)';
     return !!st.result;
   };
   const play = m => { st.quiet = m.caps.length ? 0 : st.quiet + 1; st.b = ckApply(st.b, m); st.last = m.path; };
   el.querySelector('#ckb').onclick = e => {
-    const i = +e.target.dataset.i; if (isNaN(i) || busy || st.result) return;
-    const m = sel !== null && mine().find(x => x.path[0] === sel && x.path.at(-1) === i);
+    const sq = e.target.closest('[data-i]'); if (!sq || busy || st.result) return;
+    const i = +sq.dataset.i, legal = mine();
+    const m = sel !== null && legal.find(x => x.path[0] === sel && x.path.at(-1) === i);
     if (m) {
       play(m); sel = null;
+      if (st.mode === 'friend') {
+        st.turn = -st.turn; check(st.turn); return render();
+      }
       if (check(-1)) return render();
       busy = true; render();
-      later(() => { play(ckBest(st.b, DEPTH[st.level])); busy = false; check(1); render(); });
+      const myGen = gen;
+      later(() => {
+        if (myGen !== gen) return;
+        const bm = ckBest(st.b, DEPTH[st.level]);
+        if (bm) play(bm);
+        busy = false; check(1); render();
+      });
       return;
     }
-    sel = st.b[i] > 0 && mine().some(x => x.path[0] === i) ? i : null;
+    sel = Math.sign(st.b[i]) === activeSide() && legal.some(x => x.path[0] === i) ? i : null;
     render();
   };
-  el.querySelector('#cknew').onclick = () => { Object.assign(st, { b: ckStart(), quiet: 0, last: null, result: null }); sel = null; render(); };
-  el.querySelector('.seg').onclick = e => { if (e.target.dataset.lv) { st.level = +e.target.dataset.lv; el.querySelectorAll('[data-lv]').forEach(b => b.classList.toggle('on', b === e.target)); render(); } };
+  el.querySelector('#cknew').onclick = () => { gen++; busy = false; Object.assign(st, { b: ckStart(), quiet: 0, last: null, result: null, turn: 1 }); sel = null; render(); };
+  el.querySelector('#ckmode').onclick = e => {
+    const m = e.target.dataset.m;
+    if (m && m !== st.mode) { gen++; busy = false; Object.assign(st, { mode: m, b: ckStart(), quiet: 0, last: null, result: null, turn: 1 }); sel = null; render(); }
+  };
+  el.querySelector('#cklv').onclick = e => { if (e.target.dataset.lv) { st.level = +e.target.dataset.lv; el.querySelectorAll('#cklv [data-lv]').forEach(b => b.classList.toggle('on', b === e.target)); render(); } };
+  onLeave = () => { gen++; };
   render();
 }
 
@@ -274,31 +354,80 @@ export function sdMake(clues) {
 }
 function sudoku(el) {
   const CLUES = [40, 32, 25];
-  let st = load('sd', null), cur = null, timer;
-  const fresh = level => { const { p, sol } = sdMake(CLUES[level]); return { p, sol, e: p.slice(), level, secs: 0, done: false }; };
+  let st = load('sd', null), cur = null, timer, notesMode = false, liveCheck = load('sdLive', true), showCheck = false, hist = [];
+  const fresh = level => { const { p, sol } = sdMake(CLUES[level]); return { p, sol, e: p.slice(), notes: Array.from({ length: 81 }, () => []), level, secs: 0, done: false }; };
   if (!st) st = fresh(0);
-  el.innerHTML = `<div class="xbar"><button class="primary" id="sdnew">New puzzle</button>${levelSeg(['Easy', 'Medium', 'Hard'], st.level)}<span class="grow"></span><b id="sdmsg"></b></div>
+  let notes = Array.from({ length: 81 }, (_, i) => new Set(st.notes?.[i] || []));
+  const save = () => { st.notes = notes.map(s => [...s].sort((a, b) => a - b)); store('sd', st); };
+  const pushHist = () => { hist.push({ grid: st.e.slice(), notes: notes.map(s => [...s]) }); if (hist.length > 40) hist.shift(); };
+  el.innerHTML = `<div class="xbar"><button class="primary" id="sdnew">New puzzle</button>${levelSeg(['Easy', 'Medium', 'Hard'], st.level, 'sdlv')}<button id="sdundo" title="Undo" disabled>↩</button><button id="sdnotes">✎ Notes</button><label style="display:inline-flex;align-items:center;gap:4px;font-size:14px"><input type="checkbox" id="sdlive" ${liveCheck ? 'checked' : ''}> Live check</label><button id="sdcheck" style="display:${liveCheck ? 'none' : ''}">Check</button><span class="grow"></span><b id="sdmsg"></b></div>
     <div class="xboard sd" id="sdb"></div><div class="sdpad" id="sdpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}<button data-n="0">⌫</button></div>`;
   const render = () => {
     const sv = cur !== null ? st.e[cur] : 0;
     el.querySelector('#sdb').innerHTML = st.e.map((v, i) => {
       const r = Math.floor(i / 9), c = i % 9, rel = cur !== null && (Math.floor(cur / 9) === r || cur % 9 === c || (Math.floor(cur / 27) === Math.floor(i / 27) && Math.floor(cur % 9 / 3) === Math.floor(c / 3)));
-      return `<div data-i="${i}" class="${c % 3 === 2 && c < 8 ? 'r3' : ''} ${r % 3 === 2 && r < 8 ? 'b3' : ''} ${st.p[i] ? 'given' : v ? (v === st.sol[i] ? 'user' : 'bad') : ''} ${i === cur ? 'cur' : sv && v === sv ? 'same' : rel ? 'rel' : ''}">${v || ''}</div>`;
+      const cls = st.p[i] ? 'given' : v ? ((liveCheck || showCheck) && v !== st.sol[i] ? 'bad' : 'user') : '';
+      const body = v || (notes[i].size ? `<div class="sd-notes">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<span>${notes[i].has(d) ? d : ''}</span>`).join('')}</div>` : '');
+      return `<div data-i="${i}" class="${c % 3 === 2 && c < 8 ? 'r3' : ''} ${r % 3 === 2 && r < 8 ? 'b3' : ''} ${cls} ${i === cur ? 'cur' : sv && v === sv ? 'same' : rel ? 'rel' : ''}">${body}</div>`;
     }).join('');
+    el.querySelector('#sdnotes').classList.toggle('on', notesMode);
+    el.querySelector('#sdundo').disabled = !hist.length;
+    el.querySelector('#sdcheck').style.display = liveCheck ? 'none' : '';
     el.querySelector('#sdmsg').textContent = st.done ? `Solved in ${mmss(st.secs)} 🎉` : mmss(st.secs);
-    store('sd', st);
+    save();
   };
-  timer = setInterval(() => { if (!st.done && !document.hidden) { st.secs++; el.querySelector('#sdmsg').textContent = mmss(st.secs); if (st.secs % 10 === 0) store('sd', st); } }, 1000);
+  timer = setInterval(() => { if (!st.done && !document.hidden) { st.secs++; el.querySelector('#sdmsg').textContent = mmss(st.secs); if (st.secs % 10 === 0) save(); } }, 1000);
   onLeave = () => clearInterval(timer);
-  el.querySelector('#sdb').onclick = e => { const i = e.target.dataset.i; if (i !== undefined) { cur = +i; render(); } };
-  el.querySelector('#sdpad').onclick = e => {
-    const n = e.target.dataset.n; if (n === undefined || cur === null || st.p[cur] || st.done) return;
-    st.e[cur] = +n;
-    if (st.e.every((v, i) => v === st.sol[i])) st.done = true;
+  el.querySelector('#sdb').onclick = e => { const cell = e.target.closest('[data-i]'); if (cell) { cur = +cell.dataset.i; render(); } };
+  el.querySelector('#sdnotes').onclick = () => { notesMode = !notesMode; render(); };
+  el.querySelector('#sdundo').onclick = () => {
+    if (!hist.length) return;
+    const prev = hist.pop();
+    st.e = prev.grid; notes = prev.notes.map(a => new Set(a)); st.done = false; showCheck = false;
     render();
   };
-  el.querySelector('#sdnew').onclick = () => { el.querySelector('#sdmsg').textContent = 'Creating…'; later(() => { st = fresh(st.level); cur = null; render(); }); };
-  el.querySelector('.seg').onclick = e => { if (e.target.dataset.lv) { st.level = +e.target.dataset.lv; el.querySelectorAll('[data-lv]').forEach(b => b.classList.toggle('on', b === e.target)); el.querySelector('#sdnew').click(); } };
+  el.querySelector('#sdlive').onchange = e => { liveCheck = e.target.checked; store('sdLive', liveCheck); showCheck = false; render(); };
+  el.querySelector('#sdcheck').onclick = () => {
+    showCheck = true; render();
+    const wrong = st.e.filter((v, i) => !st.p[i] && v && v !== st.sol[i]).length;
+    const btn = el.querySelector('#sdcheck');
+    btn.textContent = wrong ? `${wrong} wrong` : 'No mistakes ✓';
+    setTimeout(() => { if (btn.isConnected) btn.textContent = 'Check'; }, 1500);
+  };
+  el.querySelector('#sdpad').onclick = e => {
+    const btn = e.target.closest('[data-n]'); if (!btn || cur === null || st.p[cur] || st.done) return;
+    const n = +btn.dataset.n;
+    if (notesMode) {
+      if (n === 0) {
+        if (!st.e[cur] && !notes[cur].size) return;
+        pushHist(); st.e[cur] = 0; notes[cur].clear();
+      } else {
+        pushHist();
+        if (st.e[cur]) st.e[cur] = 0;
+        notes[cur].has(n) ? notes[cur].delete(n) : notes[cur].add(n);
+      }
+    } else if (n === 0) {
+      if (!st.e[cur] && !notes[cur].size) return;
+      pushHist();
+      if (st.e[cur]) st.e[cur] = 0; else notes[cur].clear();
+    } else {
+      if (st.e[cur] === n && !notes[cur].size) return;
+      pushHist();
+      st.e[cur] = n;
+      notes[cur].clear();
+      const r = Math.floor(cur / 9), c = cur % 9, br = r - r % 3, bc = c - c % 3;
+      for (let k = 0; k < 9; k++) {
+        notes[r * 9 + k].delete(n);
+        notes[k * 9 + c].delete(n);
+        notes[(br + Math.floor(k / 3)) * 9 + bc + k % 3].delete(n);
+      }
+      if (st.e.every((v, i) => v === st.sol[i])) st.done = true;
+    }
+    showCheck = false;
+    render();
+  };
+  el.querySelector('#sdnew').onclick = () => { el.querySelector('#sdmsg').textContent = 'Creating…'; later(() => { st = fresh(st.level); notes = Array.from({ length: 81 }, () => new Set()); hist = []; cur = null; showCheck = false; render(); }); };
+  el.querySelector('#sdlv').onclick = e => { if (e.target.dataset.lv) { st.level = +e.target.dataset.lv; el.querySelectorAll('#sdlv [data-lv]').forEach(b => b.classList.toggle('on', b === e.target)); el.querySelector('#sdnew').click(); } };
   render();
 }
 
@@ -312,17 +441,20 @@ export function slide48(row) {
 function game2048(el) {
   let st = load('48', null);
   const addTile = g => { const free = g.map((v, i) => v ? -1 : i).filter(i => i >= 0); if (free.length) g[free[Math.floor(Math.random() * free.length)]] = Math.random() < .9 ? 2 : 4; };
-  const fresh = () => { const g = Array(16).fill(0); addTile(g); addTile(g); return { g, score: 0, best: st?.best || 0, won: false }; };
+  const fresh = () => { const g = Array(16).fill(0); addTile(g); addTile(g); return { g, score: 0, best: st?.best || 0, won: false, hist: [] }; };
   if (!st) st = fresh();
-  el.innerHTML = `<div class="xbar"><button class="primary" id="n48">New game</button><span class="grow"></span><b id="m48"></b></div><div class="xboard t48" id="b48"></div>`;
+  if (!Array.isArray(st.hist)) st.hist = [];
+  el.innerHTML = `<div class="xbar"><button class="primary" id="n48">New game</button><button id="u48" title="Undo">↩ Undo</button><span class="grow"></span><b id="m48"></b></div><div class="xboard t48" id="b48"></div>`;
   const lines = dir => [0, 1, 2, 3].map(a => [0, 1, 2, 3].map(b => ({ l: a * 4 + b, r: a * 4 + 3 - b, u: b * 4 + a, d: (3 - b) * 4 + a }[dir])));
   const canMove = () => ['l', 'r', 'u', 'd'].some(d => lines(d).some(L => slide48(L.map(i => st.g[i]))[0].some((v, k) => v !== st.g[L[k]])));
   const render = () => {
     el.querySelector('#b48').innerHTML = st.g.map(v => `<div style="${v ? `background:hsl(${40 - Math.log2(v) * 3},${60 + Math.log2(v) * 3}%,${Math.max(30, 88 - Math.log2(v) * 5)}%);color:${v > 4 ? '#fff' : '#776e65'};font-size:calc(var(--bs) / ${v > 512 ? 14 : 10})` : ''}">${v || ''}</div>`).join('');
     el.querySelector('#m48').textContent = `Score ${st.score} · Best ${st.best}` + (!canMove() ? ' · Game over' : st.won === true ? ' · 2048! 🎉' : '');
+    el.querySelector('#u48').disabled = !st.hist.length;
     store('48', st);
   };
   const move = dir => {
+    const prevG = st.g.slice(), prevScore = st.score;
     let changed = false;
     for (const L of lines(dir)) {
       const [row, gained] = slide48(L.map(i => st.g[i]));
@@ -330,6 +462,8 @@ function game2048(el) {
       st.score += gained;
     }
     if (!changed) return;
+    st.hist.push({ g: prevG, score: prevScore });
+    if (st.hist.length > 25) st.hist.shift();
     addTile(st.g); st.best = Math.max(st.best, st.score);
     if (!st.won && st.g.includes(2048)) st.won = true; else if (st.won === true) st.won = 'shown';
     render();
@@ -341,6 +475,12 @@ function game2048(el) {
   };
   const key = e => { const d = { ArrowLeft: 'l', ArrowRight: 'r', ArrowUp: 'u', ArrowDown: 'd' }[e.key]; if (d) { e.preventDefault(); move(d); } };
   addEventListener('keydown', key); onLeave = () => removeEventListener('keydown', key);
+  el.querySelector('#u48').onclick = () => {
+    if (!st.hist.length) return;
+    const prev = st.hist.pop();
+    st.g = prev.g; st.score = prev.score; if (st.won === true) st.won = false;
+    render();
+  };
   el.querySelector('#n48').onclick = () => { st = fresh(); render(); };
   render();
 }
@@ -440,13 +580,58 @@ export async function unzip(buf) { // minimal ZIP reader: stored + deflate entri
 const resolve = (base, href) => decodeURIComponent(new URL(href, 'http://x/' + base).pathname.slice(1));
 const xml = s => new DOMParser().parseFromString(s, 'application/xml');
 export async function openEpub(buf) {
-  const read = await unzip(buf), text = async n => new TextDecoder().decode(await read(n));
+  const read = await unzip(buf), text = async n => { const d = await read(n); return d ? new TextDecoder().decode(d) : ''; };
   const opfPath = xml(await text('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path');
   const opf = xml(await text(opfPath)), items = {};
-  opf.querySelectorAll('manifest > item').forEach(it => { items[it.getAttribute('id')] = resolve(opfPath, it.getAttribute('href')); });
+  opf.querySelectorAll('manifest > item').forEach(it => {
+    items[it.getAttribute('id')] = {
+      href: resolve(opfPath, it.getAttribute('href')),
+      props: it.getAttribute('properties') || '',
+      mediaType: it.getAttribute('media-type') || '',
+    };
+  });
+  const spine = [...opf.querySelectorAll('spine > itemref')].map(r => items[r.getAttribute('idref')]?.href).filter(Boolean);
+  const tocMap = new Map();
+  const navItem = Object.values(items).find(it => /\bnav\b/.test(it.props));
+  if (navItem) {
+    try {
+      const navSrc = await text(navItem.href);
+      if (navSrc) {
+        let doc = new DOMParser().parseFromString(navSrc, 'application/xhtml+xml');
+        if (doc.querySelector('parsererror')) doc = new DOMParser().parseFromString(navSrc, 'text/html');
+        const navs = [...doc.getElementsByTagName('nav')];
+        const tocNav = navs.find(n => (n.getAttribute('epub:type') || n.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '').includes('toc') || n.getAttribute('role') === 'doc-toc') || navs[0];
+        for (const a of (tocNav || doc).querySelectorAll('a[href]')) {
+          const href = a.getAttribute('href'); if (!href) continue;
+          const target = resolve(navItem.href, href.split('#')[0] || navItem.href);
+          const lbl = a.textContent.replace(/\s+/g, ' ').trim();
+          if (lbl && !tocMap.has(target)) tocMap.set(target, lbl);
+        }
+      }
+    } catch { }
+  }
+  const tocId = opf.querySelector('spine')?.getAttribute('toc');
+  const ncxItem = (tocId && items[tocId]) || Object.values(items).find(it => it.mediaType === 'application/x-dtbncx+xml' || /\.ncx$/i.test(it.href));
+  if (ncxItem) {
+    try {
+      const ncxSrc = await text(ncxItem.href);
+      if (ncxSrc) {
+        const ncx = xml(ncxSrc);
+        for (const np of [...ncx.getElementsByTagNameNS('*', 'navPoint')]) {
+          const lbl = np.getElementsByTagNameNS('*', 'text')[0]?.textContent?.replace(/\s+/g, ' ').trim();
+          const src = np.getElementsByTagNameNS('*', 'content')[0]?.getAttribute('src');
+          if (lbl && src) {
+            const target = resolve(ncxItem.href, src.split('#')[0]);
+            if (!tocMap.has(target)) tocMap.set(target, lbl);
+          }
+        }
+      }
+    } catch { }
+  }
+  const titles = spine.map(p => tocMap.get(p) || '');
   return {
     read, lang: opf.getElementsByTagName('dc:language')[0]?.textContent.trim(), title: opf.getElementsByTagName('dc:title')[0]?.textContent || 'Untitled', author: opf.getElementsByTagName('dc:creator')[0]?.textContent || '',
-    spine: [...opf.querySelectorAll('spine > itemref')].map(r => items[r.getAttribute('idref')]).filter(Boolean),
+    spine, titles,
   };
 }
 function txtBook(buf, title) {
@@ -465,13 +650,36 @@ async function openPdf(buf) {
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; // copy: pdf.js detaches the buffer it gets
   const info = (await pdf.getMetadata().catch(() => null))?.info || {}, sizes = [];
   for (let i = 1; i <= pdf.numPages; i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); sizes.push(v.height / v.width); }
-  return { pdf, sizes, title: info.Title, author: info.Author || '', chapters: [''] };
+  const outline = [];
+  try {
+    const raw = await pdf.getOutline();
+    const walk = async (items, depth = 0) => {
+      for (const it of items || []) {
+        let dest = it.dest;
+        if (typeof dest === 'string') dest = await pdf.getDestination(dest).catch(() => null);
+        let pg = -1;
+        if (Array.isArray(dest) && dest[0] != null) {
+          pg = typeof dest[0] === 'number' ? dest[0] : await pdf.getPageIndex(dest[0]).catch(() => -1);
+        }
+        const title = (it.title || '').replace(/\s+/g, ' ').trim();
+        if (title && pg >= 0 && pg < pdf.numPages) outline.push({ title, page: pg, depth });
+        if (it.items?.length) await walk(it.items, depth + 1);
+      }
+    };
+    await walk(raw);
+  } catch { }
+  return { pdf, sizes, outline, title: info.Title, author: info.Author || '', chapters: [''] };
 }
 function reader(el) {
   const books = load('books', []), pos = load('pos', {}), marks = load('marks', {});
+  const THEMES = ['paper', 'sepia', 'dark'], THEME_LBL = { paper: '☀ Paper', sepia: '📜 Sepia', dark: '🌙 Dark' }, LHS = [1.4, 1.6, 1.9];
   let book = null, meta = null, ch = 0, urls = [], page = 0, pages = 1, ro, token = 0, z = 1, texts = []; // z: PDF zoom; texts: searchable text per part
+  let selMode = false, cachedSel = '', scrubbing = false, scrubT = null;
+  let theme = THEMES.includes(load('rdTheme', 'paper')) ? load('rdTheme', 'paper') : 'paper';
+  let lh = LHS.includes(load('rdLh', 1.6)) ? load('rdLh', 1.6) : 1.6;
   const fontSize = () => load('font', 19);
   const library = () => {
+    clearTimeout(scrubT); scrubbing = false; selMode = false;
     ro?.disconnect(); book?.pdf?.loadingTask.destroy(); book = null; urls.forEach(URL.revokeObjectURL); urls = [];
     el.innerHTML = `<div class="xbar"><label class="primary" style="padding:10px 14px;border-radius:10px;background:var(--accent);color:#fff">＋ Add book (EPUB, PDF or TXT)<input type="file" id="rdfile" style="display:none"></label><span class="grow"></span><span class="muted">Books are saved on this iPad</span></div>
       <div class="card glist" style="overflow-y:auto">${books.length ? books.map((b, i) => {
@@ -510,15 +718,58 @@ function reader(el) {
     const rec = await idb('readonly', s => s.get(m.id));
     meta = m; book = m.type === 'epub' ? await openEpub(rec.data) : m.type === 'pdf' ? await openPdf(rec.data) : txtBook(rec.data, m.title);
     const n = (book.spine || book.chapters).length, np = book.sizes?.length;
-    ch = page = 0; pages = 1; z = 1; texts = [];
-    el.innerHTML = `<div class="xbar rdbar rdtop"><button id="rdback">◀ Library</button><select id="rdch" class="grow">${np ? book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}</option>`).join('') : Array.from({ length: n }, (_, i) => `<option value="${i}">Part ${i + 1} of ${n}</option>`).join('')}</select>
-      <button id="rdsm" aria-label="Smaller">${np ? '🔍−' : 'A−'}</button><button id="rdlg" aria-label="Bigger">${np ? '🔍+' : 'A+'}</button><button id="rdsp"></button><button id="rdfull">⛶ Full screen</button></div><div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
-      <div class="xbar rdbar rdbot"><button id="rdmark"></button><select id="rdmks" style="max-width:35%"></select><button id="rdfind">🔎 Search</button><button id="rdprev">◀</button><span class="grow muted" id="rdpct" style="text-align:center"></span><button id="rdnext">▶</button></div>`;
+    ch = page = 0; pages = 1; z = 1; texts = []; selMode = false; cachedSel = ''; scrubbing = false;
+    let chOpts;
+    if (np) {
+      const outline = book.outline || [], byPage = new Map();
+      for (const it of outline) if (!byPage.has(it.page)) byPage.set(it.page, it.title);
+      const pageOpts = book.sizes.map((_, i) => `<option value="${i}">Page ${i + 1} of ${np}${byPage.has(i) ? ' · ' + esc(byPage.get(i)) : ''}</option>`).join('');
+      chOpts = outline.length
+        ? `<optgroup label="Contents">${outline.map(it => `<option value="toc:${it.page}">${'&nbsp;'.repeat(Math.min(it.depth || 0, 3) * 2)}${esc(it.title)} (p.${it.page + 1})</option>`).join('')}</optgroup><optgroup label="Pages">${pageOpts}</optgroup>`
+        : pageOpts;
+    } else {
+      chOpts = Array.from({ length: n }, (_, i) => {
+        const t = book.titles?.[i];
+        return `<option value="${i}">${t ? esc(t) : `Part ${i + 1} of ${n}`}</option>`;
+      }).join('');
+    }
+    el.innerHTML = `<div class="xbar rdbar rdtop"><button id="rdback">◀ Library</button><select id="rdch" class="grow" style="min-width:120px">${chOpts}</select>
+      <button id="rdsm" aria-label="Smaller">${np ? '🔍−' : 'A−'}</button><button id="rdlg" aria-label="Bigger">${np ? '🔍+' : 'A+'}</button>${np ? '' : '<button id="rdlh" title="Line spacing"></button>'}<button id="rdtheme" title="Reading theme"></button><button id="rdsp"></button><button id="rdsel" title="Select quote">✂</button><button id="rdfull">⛶ Full screen</button></div>
+      <div class="xbar rdqbar" id="rdqbar" style="display:none"><span class="muted">Select text, then:</span><button id="rdqnote">📝 To Notes</button><button id="rdqchat">💬 To Chat</button><span class="grow"></span><button id="rdqdone">Done</button></div>
+      <div class="rd ${np ? 'pdfm' : ''}" id="rd"><div id="rdc" class="${np ? 'pdf' : 'txt'}"></div></div>
+      <div class="xbar rdbar rdbot"><button id="rdmark"></button><select id="rdmks" style="max-width:28%"></select><button id="rdfind">🔎 Search</button><button id="rdprev">◀</button><input type="range" id="rdscrub" min="0" max="100" value="0" style="flex:1;min-width:80px"><button id="rdnext">▶</button><span class="muted" id="rdpct" style="text-align:center;font-size:13px"></span></div>`;
     const rd = $('#rd'), c = $('#rdc');
     if (!np) c.lang = book.lang || 'de'; // lets Safari hyphenate the justified text correctly
+    const applyTheme = () => {
+      rd.classList.toggle('th-sepia', theme === 'sepia');
+      rd.classList.toggle('th-dark', theme === 'dark');
+      $('#rdtheme').textContent = THEME_LBL[theme];
+    };
+    const applyLh = (repage = false) => {
+      if (np) return;
+      rd.style.lineHeight = lh;
+      $('#rdlh').textContent = `↕ ${lh}`;
+      if (repage) paginate(frac());
+    };
+    const setSel = on => {
+      selMode = on;
+      rd.classList.toggle('rd-sel', on);
+      $('#rdsel').classList.toggle('on', on);
+      $('#rdqbar').style.display = on ? 'flex' : 'none';
+      if (!on) window.getSelection?.()?.removeAllRanges?.();
+    };
+    const grabQuote = () => {
+      const q = (window.getSelection?.()?.toString().trim() || cachedSel || prompt('Enter or paste quote:') || '').trim();
+      cachedSel = '';
+      return q;
+    };
+    applyTheme(); applyLh(false);
     $('#rdback').onclick = () => { full(false); savePos(); library(); };
     $('#rdfull').onclick = () => full(!el.classList.contains('rdfs'));
-    $('#rdch').onchange = e => { const v = +e.target.value; if (np) { page = v - (two() ? v % 2 : 0); drawPdf(); savePos(); } else go(v, 0); };
+    $('#rdch').onchange = e => {
+      const v = +String(e.target.value).replace(/^toc:/, '');
+      if (np) { page = v - (two() ? v % 2 : 0); drawPdf(); savePos(); } else go(v, 0);
+    };
     $('#rdprev').onclick = () => turn(-1);
     $('#rdnext').onclick = () => turn(1);
     $('#rdmark').onclick = () => { const list = marks[meta.id] ??= [], cur = here(), i = list.findIndex(m => sameSpot(m, cur)); i < 0 ? list.push(cur) : list.splice(i, 1); store('marks', marks); marksUI(); };
@@ -526,10 +777,58 @@ function reader(el) {
     $('#rdfind').onclick = openFind;
     $('#rdsm').onclick = () => zoom(1 / 1.25);
     $('#rdlg').onclick = () => zoom(1.25);
+    $('#rdtheme').onclick = () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]; store('rdTheme', theme); applyTheme(); };
+    if (!np) $('#rdlh').onclick = () => { lh = LHS[(LHS.indexOf(lh) + 1) % LHS.length]; store('rdLh', lh); applyLh(true); };
+    $('#rdsel').onclick = () => setSel(!selMode);
+    $('#rdqdone').onclick = () => setSel(false);
+    const snapSel = () => { const s = window.getSelection?.()?.toString().trim(); if (s) cachedSel = s; };
+    $('#rdqnote').onpointerdown = $('#rdqchat').onpointerdown = snapSel;
+    $('#rdqnote').onclick = () => {
+      const quote = grabQuote(); if (!quote) return;
+      const list = load('notes', []), now = Date.now();
+      list.unshift({ id: now, title: meta.title || meta.name || 'Reading', body: quote, tag: 'Reading', at: now });
+      store('notes', list);
+      const btn = $('#rdqnote'), prev = btn.textContent;
+      btn.textContent = 'Saved ✓';
+      setTimeout(() => { if (btn.isConnected) btn.textContent = prev; }, 1400);
+    };
+    $('#rdqchat').onclick = () => {
+      const quote = grabQuote(); if (!quote) return;
+      store('chatDraft', quote);
+      setSel(false); full(false); show('Chat');
+    };
+    const scrubTo = val => {
+      const v = Math.min(1, Math.max(0, val / 100));
+      if (np) {
+        let p = Math.round(v * (np - 1));
+        if (two()) p -= p % 2;
+        page = Math.max(0, Math.min(np - 1, p));
+        drawPdf(); savePos();
+      } else {
+        const targetCh = v >= 1 ? n - 1 : Math.min(n - 1, Math.floor(v * n));
+        const targetFrac = v >= 1 ? 1 : Math.min(1, Math.max(0, v * n - targetCh));
+        if (targetCh === ch) { paginate(targetFrac); savePos(); }
+        else go(targetCh, targetFrac);
+      }
+    };
+    $('#rdscrub').oninput = e => {
+      const val = +e.target.value;
+      scrubbing = true;
+      if (np) {
+        const p = Math.round((val / 100) * (np - 1));
+        $('#rdpct').textContent = `Page ${p + 1} of ${np} · ${val}%`;
+      } else {
+        $('#rdpct').textContent = `${val}% of the book`;
+      }
+      clearTimeout(scrubT);
+      scrubT = setTimeout(() => scrubTo(val), 80);
+    };
+    $('#rdscrub').onchange = e => { clearTimeout(scrubT); scrubbing = false; scrubTo(+e.target.value); };
     const spLabel = () => { $('#rdsp').textContent = two() ? '2 pages' : '1 page'; };
     $('#rdsp').onclick = () => { store('spread', two() ? 1 : 2); spLabel(); relayout(); };
     spLabel();
     c.onclick = e => { // links inside the book jump to that part
+      if (selMode) return;
       const a = e.target.closest('a'); if (!a) return;
       e.preventDefault();
       const href = a.getAttribute('href'); if (!href || /^[a-z]+:/i.test(href) || !book.spine) return;
@@ -540,11 +839,13 @@ function reader(el) {
     let sx = null, sy = 0, dx = 0, lx = 0, ly = 0, panned = false, pinch0 = 0, ratio = 1, lastTap = { t: 0, x: 0, y: 0 };
     const fingers = new Map(), spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
     rd.onpointerdown = e => {
+      if (selMode) return;
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (fingers.size === 2) { drag(0, true); sx = null; pinch0 = spread(); ratio = 1; return; }
       sx = lx = e.clientX; sy = ly = e.clientY; dx = 0; panned = false;
     };
     rd.onpointermove = e => {
+      if (selMode) return;
       if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pinch0 && fingers.size === 2) { ratio = spread() / pinch0; $('#rdc').style.transform = `scale(${ratio})`; return; }
       if (sx === null) return;
@@ -556,6 +857,7 @@ function reader(el) {
       dx = e.clientX - sx; drag(dx);
     };
     rd.onpointerup = e => {
+      if (selMode) return;
       fingers.delete(e.pointerId);
       if (pinch0) { if (fingers.size < 2) { $('#rdc').style.transform = ''; pinch0 = 0; zoom(ratio); } return; }
       if (sx === null) return; sx = null;
@@ -645,7 +947,8 @@ function reader(el) {
     c.scrollLeft = page * step; updPct();
   };
   // Bookmarks: a place in the book (PDF: page, text: part + share of the part). Search: whole book, tap a hit to go there.
-  const here = () => ({ ch: book.pdf ? 0 : ch, frac: +frac().toFixed(4), label: book.pdf ? `Page ${page + 1} of ${book.sizes.length}` : `${(book.spine || book.chapters).length > 1 ? `Part ${ch + 1} · ` : ''}${Math.round(frac() * 100)}% through` });
+  const partName = i => book.titles?.[i] || `Part ${i + 1}`;
+  const here = () => ({ ch: book.pdf ? 0 : ch, frac: +frac().toFixed(4), label: book.pdf ? `Page ${page + 1} of ${book.sizes.length}` : `${(book.spine || book.chapters).length > 1 ? `${partName(ch)} · ` : ''}${Math.round(frac() * 100)}% through` });
   const sameSpot = (a, b) => a.ch === b.ch && Math.abs(a.frac - b.frac) < 0.0005;
   const marksUI = () => {
     const list = marks[meta.id] || [], on = list.some(m => sameSpot(m, here()));
@@ -673,12 +976,12 @@ function reader(el) {
       for (let i = 0; i < n && hits.length < 300 && $('.rdfind'); i++) {
         $('#rdfres').textContent = `Searching… ${book.pdf ? 'page' : 'part'} ${i + 1} of ${n}`;
         const txt = book.pdf ? (await (await book.pdf.getPage(i + 1)).getTextContent()).items.map(it => it.str).join(' ') : await chapterText(i), low = txt.toLowerCase();
-        for (let k = low.indexOf(lq); k >= 0 && hits.length < 300; k = low.indexOf(lq, k + lq.length)) hits.push({ ch: book.pdf ? 0 : i, frac: book.pdf ? i / Math.max(1, n - 1) : k / txt.length, label: book.pdf ? `Page ${i + 1}` : `Part ${i + 1}`,
+        for (let k = low.indexOf(lq); k >= 0 && hits.length < 300; k = low.indexOf(lq, k + lq.length)) hits.push({ ch: book.pdf ? 0 : i, frac: book.pdf ? i / Math.max(1, n - 1) : k / txt.length, label: book.pdf ? `Page ${i + 1}` : partName(i),
           html: `…${esc(txt.slice(Math.max(0, k - 40), k))}<b>${esc(txt.slice(k, k + q.length))}</b>${esc(txt.slice(k + q.length, k + q.length + 40))}…` });
       }
       if (!$('.rdfind')) return;
       $('#rdfres').textContent = hits.length ? `${hits.length >= 300 ? 'More than 300' : hits.length} found. Tap one to go there.` : 'Nothing found.';
-      $('#rdlist').innerHTML = hits.map((h, i) => `<button data-h="${i}"><b>${h.label}</b><br>${h.html}</button>`).join('');
+      $('#rdlist').innerHTML = hits.map((h, i) => `<button data-h="${i}"><b>${esc(h.label)}</b><br>${h.html}</button>`).join('');
       $('#rdlist').onclick = e => { const h = hits[e.target.closest('[data-h]')?.dataset.h]; if (h) { close(); jump(h); } };
     };
     $('#rdq').focus();
@@ -687,7 +990,8 @@ function reader(el) {
   const updPct = () => {
     const n = (book.spine || book.chapters).length, pct = Math.round((ch + frac()) / n * 100), np = book.sizes?.length;
     $('#rdpct').textContent = np ? `Page ${page + 1}${two() && page + 1 < np ? '–' + (page + 2) : ''} of ${np} · ${pct}%${z > 1 ? ` · zoom ${Math.round(z * 100)}%` : ''}`
-      : `${n > 1 ? `Part ${ch + 1}/${n} · ` : ''}Page ${page + 1} of ${pages} · ${pct}% of the book`;
+      : `${n > 1 ? `${book.titles?.[ch] ? book.titles[ch].slice(0, 20) + ' · ' : `Part ${ch + 1}/${n} · `}` : ''}Page ${page + 1}/${pages} · ${pct}%`;
+    if ($('#rdscrub') && !scrubbing) $('#rdscrub').value = pct;
     marksUI();
   };
   const go = async (i, f, d = 0) => {
@@ -717,52 +1021,223 @@ function reader(el) {
     if (d) slideIn(d);
     savePos();
   };
-  onLeave = () => { if (book) full(false); savePos(); ro?.disconnect(); token++; }; // leaving the Reader: stop watching the screen size
+  onLeave = () => { clearTimeout(scrubT); if (book) full(false); savePos(); ro?.disconnect(); token++; }; // leaving the Reader: stop watching the screen size
   library();
 }
 
 // ---------- Notes ----------
+function parseNoteCards(text) {
+  const out = [];
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : null;
+    if (!sep) continue;
+    const idx = line.indexOf(sep);
+    const front = line.slice(0, idx).trim(), back = line.slice(idx + 1).trim();
+    if (front && back) out.push({ front, back });
+  }
+  return out;
+}
 function notes(el) {
   const list = load('notes', []);
-  let cur = list[0]?.id ?? null, t;
-  const render = () => {
-    list.sort((a, b) => b.at - a.at);
-    const n = list.find(x => x.id === cur);
-    el.innerHTML = `<div class="xbar"><button class="primary" id="ntnew">＋ New note</button><span class="grow"></span>${n ? '<button id="ntdel">Delete note</button>' : ''}</div>
-      <div class="xsplit"><div class="card xlist">${list.map(x => `<div class="it ${x.id === cur ? 'on' : ''}" data-id="${x.id}">${esc(x.title || 'Untitled')}<small>${new Date(x.at).toLocaleString()}</small></div>`).join('') || '<div class="muted">No notes yet.</div>'}</div>
-      <div class="xedit">${n ? `<input type="text" id="ntt" placeholder="Title" value="${esc(n.title)}"><textarea id="ntb" placeholder="Write here…">${esc(n.body)}</textarea>` : '<div class="muted">Tap "New note" to start writing.</div>'}</div></div>`;
-    el.querySelector('#ntnew').onclick = () => { const id = Date.now(); list.push({ id, title: '', body: '', at: id }); cur = id; store('notes', list); render(); el.querySelector('#ntt').focus(); };
-    el.querySelector('.xlist').onclick = e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) { cur = +id; render(); } };
-    if (!n) return;
-    el.querySelector('#ntdel').onclick = () => { if (confirm('Delete this note?')) { list.splice(list.indexOf(n), 1); cur = list[0]?.id ?? null; store('notes', list); render(); } };
-    el.querySelector('#ntt').oninput = el.querySelector('#ntb').oninput = () => { // update now, write to storage shortly after
-      n.title = el.querySelector('#ntt').value; n.body = el.querySelector('#ntb').value; n.at = Date.now();
-      clearTimeout(t); t = setTimeout(() => store('notes', list), 300);
-    };
-    onLeave = () => { clearTimeout(t); store('notes', list); };
+  for (const n of list) { n.tag = n.tag || ''; n.pinned = Boolean(n.pinned); }
+  const sortList = () => list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.at - a.at);
+  sortList();
+  let cur = list[0]?.id ?? null, query = '', tagFilter = '', checkView = false, t;
+  const saveNow = () => { clearTimeout(t); store('notes', list); };
+  const saveSoon = () => { clearTimeout(t); t = setTimeout(() => store('notes', list), 300); };
+  const countTxt = body => {
+    const s = String(body || ''), words = s.trim() ? s.trim().split(/\s+/).length : 0;
+    return `${words} word${words === 1 ? '' : 's'} · ${s.length} char${s.length === 1 ? '' : 's'}`;
   };
-  render();
+  el.innerHTML = `<div class="xbar">
+      <button class="primary" id="ntnew">＋ New</button>
+      <input type="search" id="ntq" placeholder="Search…" style="width:140px;flex:0 1 160px">
+      <select id="nttagf" style="max-width:130px"></select>
+      <span class="grow"></span>
+      <span id="ntacts" style="display:inline-flex;gap:6px;flex-wrap:wrap"></span>
+    </div>
+    <div class="xsplit"><div class="card xlist" id="ntlist"></div><div class="xedit" id="ntedit"></div></div>`;
+  const $ = q => el.querySelector(q);
+  const renderTags = () => {
+    const tags = [...new Set(list.map(x => (x.tag || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    if (tagFilter && !tags.includes(tagFilter)) tagFilter = '';
+    $('#nttagf').innerHTML = `<option value="">All tags</option>` + tags.map(tg => `<option value="${esc(tg)}">${esc(tg)}</option>`).join('');
+    $('#nttagf').value = tagFilter;
+  };
+  const renderList = () => {
+    sortList();
+    renderTags();
+    const q = query.trim().toLowerCase();
+    const shown = list.filter(x => (!tagFilter || (x.tag || '').trim() === tagFilter)
+      && (!q || (x.title || '').toLowerCase().includes(q) || (x.body || '').toLowerCase().includes(q) || (x.tag || '').toLowerCase().includes(q)));
+    $('#ntlist').innerHTML = shown.map(x => `<div class="it ${x.id === cur ? 'on' : ''}" data-id="${x.id}"><div>${x.pinned ? '📌 ' : ''}${esc(x.title || 'Untitled')}</div><small>${x.tag ? `<span class="nt-tag">${esc(x.tag)}</span> ` : ''}${new Date(x.at).toLocaleDateString()}</small></div>`).join('')
+      || `<div class="muted">${list.length ? 'No matching notes.' : 'No notes yet.'}</div>`;
+  };
+  const renderEditor = () => {
+    const n = list.find(x => x.id === cur);
+    $('#ntacts').innerHTML = n
+      ? `<button id="ntpin" class="${n.pinned ? 'on' : ''}" title="Pin note">📌</button><button id="nttask">+ Task</button><button id="ntchk" class="${checkView ? 'on' : ''}">☑ View</button><button id="nthw">✍ Handwriting</button><button id="ntfc">📇 Flashcards</button><button id="ntdel">Delete</button>`
+      : '';
+    if (!n) {
+      $('#ntedit').innerHTML = '<div class="muted">Tap "New" to start writing.</div>';
+      return;
+    }
+    const bodyHtml = checkView
+      ? `<div class="nt-chk" id="ntchkbox">${n.body.split('\n').map((line, i) => {
+          const m = line.match(/^(\s*[-*]\s*)\[([ xX])\]\s?(.*)$/);
+          if (m) {
+            const done = m[2].toLowerCase() === 'x';
+            return `<label class="nt-chk-row ${done ? 'done' : ''}"><input type="checkbox" data-line="${i}" ${done ? 'checked' : ''}><span>${esc(m[3])}</span></label>`;
+          }
+          return `<div class="nt-chk-txt">${line ? esc(line) : '&nbsp;'}</div>`;
+        }).join('')}</div>`
+      : `<textarea id="ntb" placeholder="Write here…">${esc(n.body)}</textarea>`;
+    $('#ntedit').innerHTML = `<div class="nt-head"><input type="text" id="ntt" placeholder="Title" value="${esc(n.title)}" style="flex:1"><input type="text" id="nttag" placeholder="Tag" value="${esc(n.tag || '')}" style="width:120px;flex:0 0 auto"></div>${bodyHtml}<div class="nt-foot" id="ntcnt">${countTxt(n.body)}</div>`;
+    $('#ntpin').onclick = () => { n.pinned = !n.pinned; saveNow(); renderList(); renderEditor(); };
+    $('#nttask').onclick = () => {
+      if (checkView) {
+        n.body = (n.body ? n.body + '\n' : '') + '- [ ] ';
+        n.at = Date.now(); checkView = false; saveNow(); renderList(); renderEditor();
+        const ta = $('#ntb'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+      } else {
+        const ta = $('#ntb'), pos = ta.selectionStart ?? ta.value.length;
+        const ins = (pos > 0 && ta.value[pos - 1] !== '\n' ? '\n' : '') + '- [ ] ';
+        ta.value = ta.value.slice(0, pos) + ins + ta.value.slice(ta.selectionEnd ?? pos);
+        n.body = ta.value; n.at = Date.now();
+        $('#ntcnt').textContent = countTxt(n.body);
+        saveSoon(); ta.focus(); ta.setSelectionRange(pos + ins.length, pos + ins.length);
+      }
+    };
+    $('#ntchk').onclick = () => { checkView = !checkView; renderEditor(); };
+    $('#nthw').onclick = () => { saveNow(); store('hwText', n.body); store('hwMode', 'write'); show('Handwriting'); };
+    $('#ntfc').onclick = () => {
+      const cards = parseNoteCards(n.body), btn = $('#ntfc');
+      if (!cards.length) {
+        const prev = btn.textContent; btn.textContent = 'Use "front ; back"';
+        setTimeout(() => { if (btn.isConnected) btn.textContent = prev; }, 1800);
+        return;
+      }
+      const decks = load('fcDecks', []), now = Date.now(), tag = now.toString(36);
+      const deckName = (n.title || '').trim().slice(0, 42) || 'Notes flashcards';
+      let deck = decks.find(d => d.name === deckName);
+      if (!deck) { deck = { id: `note-${tag}`, name: deckName, cards: [] }; decks.unshift(deck); }
+      cards.forEach((c, ci) => deck.cards.push({ id: `note-${tag}-${ci}`, front: c.front, back: c.back, reps: 0, interval: 0, ease: 2.5, due: 0 }));
+      store('fcDecks', decks);
+      const prev = btn.textContent; btn.textContent = `Added ${cards.length} ✓`;
+      setTimeout(() => { if (btn.isConnected) btn.textContent = prev; }, 1600);
+    };
+    $('#ntdel').onclick = () => {
+      if (confirm('Delete this note?')) {
+        list.splice(list.indexOf(n), 1); sortList(); cur = list[0]?.id ?? null; checkView = false;
+        saveNow(); renderList(); renderEditor();
+      }
+    };
+    $('#ntt').oninput = () => { n.title = $('#ntt').value; n.at = Date.now(); saveSoon(); renderList(); };
+    $('#nttag').oninput = () => { n.tag = $('#nttag').value.trim(); n.at = Date.now(); saveSoon(); renderList(); };
+    if (checkView) {
+      $('#ntchkbox').onchange = e => {
+        const cb = e.target.closest('input[data-line]'); if (!cb) return;
+        const idx = +cb.dataset.line, lines = n.body.split('\n');
+        lines[idx] = lines[idx].replace(/^(\s*[-*]\s*)\[[ xX]\]/, `$1[${cb.checked ? 'x' : ' '}]`);
+        n.body = lines.join('\n'); n.at = Date.now();
+        cb.closest('.nt-chk-row')?.classList.toggle('done', cb.checked);
+        $('#ntcnt').textContent = countTxt(n.body);
+        saveNow();
+      };
+    } else {
+      $('#ntb').oninput = () => { n.body = $('#ntb').value; n.at = Date.now(); $('#ntcnt').textContent = countTxt(n.body); saveSoon(); };
+    }
+  };
+  $('#ntnew').onclick = () => {
+    const id = Date.now();
+    list.push({ id, title: '', body: '', tag: tagFilter, pinned: false, at: id });
+    cur = id; checkView = false; saveNow(); renderList(); renderEditor(); $('#ntt')?.focus();
+  };
+  $('#ntq').oninput = e => { query = e.target.value; renderList(); };
+  $('#nttagf').onchange = e => { tagFilter = e.target.value; renderList(); };
+  $('#ntlist').onclick = e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) { cur = +id; checkView = false; renderList(); renderEditor(); } };
+  onLeave = () => saveNow();
+  renderList(); renderEditor();
 }
 
 // ---------- Backup ----------
 // One file with everything: settings, games, handwriting letters, notes, chats and books. Layout: 4-byte header length, JSON header, then the book files.
 const BK = 'edge-chess-backup';
+const fmtBytes = b => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`;
+async function shareOrDownloadFile(file) {
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return true; }
+    catch (err) { return err?.name !== 'AbortError'; }
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+  return true;
+}
 async function backup(el) {
   const kept = await navigator.storage?.persisted?.();
-  el.innerHTML = `<div class="card" style="padding:16px;display:grid;gap:14px;max-width:640px;align-content:start">
-    <div class="${kept ? 'muted' : 'bad'}">${kept ? '✓ Safari has agreed to keep this app’s storage.' : '⚠ Safari may clear this app’s data after days without use. Save a backup now and then.'}</div>
-    <div><b>Save a backup</b><div class="muted">One file with everything: games, settings, handwriting letters, notes, chats and books. Save it to Files, or send it to yourself.</div></div>
-    <button class="primary" id="bkmake">💾 Save backup</button>
-    <div><b>Restore a backup</b><div class="muted">Replaces everything in this app with the backup.</div></div>
-    <button id="bkpick">📂 Restore from a backup file</button><input type="file" id="bkfile" style="display:none"></div>`;
+  const idbBooks = await idb('readonly', s => s.getAll()).catch(() => []);
+  const bookBytes = idbBooks.reduce((s, b) => s + (b.data?.byteLength || 0), 0);
+  const enc = new TextEncoder();
+  const buckets = { hw: 0, notes: 0, chess: 0, chats: 0, tools: 0, other: 0 };
+  const TOOL_KEYS = new Set(['fcDecks', 'calcHist', 'pomoCfg', 'pomoLog', 'sketchPages', 'sketchIdx', 'pdfToolTab', 'plannerTab', 'homeworkFilter', 'timetable', 'homework']);
+  let lsTotal = 0;
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith('chess.')) continue;
+    const bytes = enc.encode(k + (localStorage.getItem(k) || '')).length;
+    lsTotal += bytes;
+    if (!k.startsWith('chess.x.')) { buckets.chess += bytes; continue; }
+    const sub = k.slice(8);
+    if (sub === 'hw' || sub.startsWith('hw')) buckets.hw += bytes;
+    else if (sub === 'notes') buckets.notes += bytes;
+    else if (sub === 'chat' || sub.startsWith('chat')) buckets.chats += bytes;
+    else if (TOOL_KEYS.has(sub)) buckets.tools += bytes;
+    else buckets.other += bytes;
+  }
+  const hwMap = load('hw', {}), hwChars = Object.keys(hwMap).length;
+  const hwVars = Object.values(hwMap).reduce((s, v) => s + (Array.isArray(v) ? v.length : 0), 0);
+  const noteCount = load('notes', []).length;
+  const lastBk = load('lastBackup', 0);
+  const days = lastBk ? Math.floor((Date.now() - lastBk) / 86400000) : null;
+  const freshCls = !lastBk || days > 7 ? 'bad' : 'ok';
+  const freshTxt = !lastBk ? '⚠ Never backed up yet' : days === 0 ? '✓ Last backed up: today' : `${days > 7 ? '⚠ ' : ''}Last backed up: ${days} day${days === 1 ? '' : 's'} ago`;
+  el.innerHTML = `<div class="bk-wrap">
+    <div class="card bk-card">
+      <div class="${freshCls}" style="font-weight:600">${freshTxt}</div>
+      <div class="${kept ? 'muted' : 'bad'}">${kept ? '✓ Safari has agreed to keep this app’s storage.' : '⚠ Safari may clear this app’s data after days without use. Save a backup now and then.'}</div>
+      <div><b>Save a full backup</b><div class="muted">One file with everything: games, settings, handwriting letters, notes, chats, study tools and books. Save it to Files, or send it to yourself.</div></div>
+      <button class="primary" id="bkmake">💾 Save backup</button>
+      <div><b>Restore a full backup</b><div class="muted">Replaces everything in this app with the backup.</div></div>
+      <button id="bkpick">📂 Restore from a backup file</button><input type="file" id="bkfile" style="display:none">
+    </div>
+    <div class="card bk-card">
+      <div><b>Handwriting letters backup</b><div class="muted">Tiny file with only your taught letters (${hwChars} character${hwChars === 1 ? '' : 's'}, ${hwVars} variant${hwVars === 1 ? '' : 's'}). Import without touching books, games or notes.</div></div>
+      <div class="xbar"><button id="bkhwexp">✍ Export handwriting letters</button><button id="bkhwimp">📂 Import handwriting letters</button><input type="file" id="bkhwfile" accept=".json,.hwletters.json" style="display:none"></div>
+    </div>
+    <div class="card bk-card">
+      <div><b>Storage breakdown</b><div class="muted">Total saved on this iPad: ${fmtBytes(bookBytes + lsTotal)}</div></div>
+      <div class="bk-rows">
+        <div class="bk-row"><span>Books (IndexedDB · ${idbBooks.length} book${idbBooks.length === 1 ? '' : 's'})</span><b>${fmtBytes(bookBytes)}</b></div>
+        <div class="bk-row"><span>App data (localStorage total)</span><b>${fmtBytes(lsTotal)}</b></div>
+        <div class="bk-row"><span class="muted">Handwriting letters (${hwChars} char${hwChars === 1 ? '' : 's'})</span><span>${fmtBytes(buckets.hw)}</span></div>
+        <div class="bk-row"><span class="muted">Notes (${noteCount})</span><span>${fmtBytes(buckets.notes)}</span></div>
+        <div class="bk-row"><span class="muted">Chess games &amp; settings</span><span>${fmtBytes(buckets.chess)}</span></div>
+        <div class="bk-row"><span class="muted">Chats</span><span>${fmtBytes(buckets.chats)}</span></div>
+        <div class="bk-row"><span class="muted">Study &amp; Studio tools</span><span>${fmtBytes(buckets.tools)}</span></div>
+        <div class="bk-row"><span class="muted">Mini-games &amp; Reader state</span><span>${fmtBytes(buckets.other)}</span></div>
+      </div>
+    </div>
+  </div>`;
   el.querySelector('#bkmake').onclick = async () => {
+    const now = Date.now();
     const local = Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('chess.')).map(k => [k, localStorage.getItem(k)]));
+    local['chess.x.lastBackup'] = JSON.stringify(now);
     const books = await idb('readonly', s => s.getAll());
-    const head = new TextEncoder().encode(JSON.stringify({ app: BK, made: new Date().toISOString(), local, books: books.map(b => ({ id: b.id, bytes: b.data.byteLength })) }));
+    const head = new TextEncoder().encode(JSON.stringify({ app: BK, made: new Date(now).toISOString(), local, books: books.map(b => ({ id: b.id, bytes: b.data.byteLength })) }));
     const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length);
-    const file = new File([new Blob([len, head, ...books.map(b => b.data)])], `edge-chess-backup-${new Date().toISOString().slice(0, 10)}.chessbackup`, { type: 'application/octet-stream' });
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { } return; }
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    const file = new File([new Blob([len, head, ...books.map(b => b.data)])], `edge-chess-backup-${new Date(now).toISOString().slice(0, 10)}.chessbackup`, { type: 'application/octet-stream' });
+    if (await shareOrDownloadFile(file)) { store('lastBackup', now); backup(el); }
   };
   el.querySelector('#bkpick').onclick = () => el.querySelector('#bkfile').click();
   el.querySelector('#bkfile').onchange = async e => {
@@ -781,8 +1256,63 @@ async function backup(el) {
       location.reload();
     } catch (err) { alert(`Could not restore: ${err.message}`); }
   };
+  el.querySelector('#bkhwexp').onclick = async () => {
+    const payload = JSON.stringify({ app: 'edge-hw-letters', made: new Date().toISOString(), hw: load('hw', {}) });
+    const file = new File([payload], `handwriting-letters-${new Date().toISOString().slice(0, 10)}.hwletters.json`, { type: 'application/json' });
+    await shareOrDownloadFile(file);
+  };
+  el.querySelector('#bkhwimp').onclick = () => el.querySelector('#bkhwfile').click();
+  el.querySelector('#bkhwfile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (data?.app !== 'edge-hw-letters' || !data.hw || typeof data.hw !== 'object') throw new Error('not a handwriting letters file');
+      const incomingChars = Object.keys(data.hw).length;
+      const incomingVars = Object.values(data.hw).reduce((s, v) => s + (Array.isArray(v) ? v.length : 0), 0);
+      const existing = load('hw', {});
+      let next;
+      if (Object.keys(existing).length) {
+        const merge = confirm(`Import ${incomingChars} letters (${incomingVars} variants)?\n\nOK = Merge with existing letters (add variants)\nCancel = Replace all existing letters`);
+        if (merge) {
+          next = { ...existing };
+          for (const [ch, list] of Object.entries(data.hw)) {
+            if (!Array.isArray(list) || !list.length) continue;
+            const prev = Array.isArray(next[ch]) ? next[ch] : [];
+            const seen = new Set(prev.map(g => JSON.stringify(g)));
+            next[ch] = [...prev, ...list.filter(g => !seen.has(JSON.stringify(g)))];
+          }
+        } else {
+          next = data.hw;
+        }
+      } else {
+        next = data.hw;
+      }
+      store('hw', next);
+      alert(`Imported handwriting letters (${Object.keys(next).length} characters saved).`);
+      backup(el);
+    } catch (err) { alert(`Could not import handwriting letters: ${err.message}`); }
+  };
 }
 
 // a Map keeps this order (a plain object would sort the name "2048" first)
-const APPS = new Map([['Connect Four', connectFour], ['Checkers', checkers], ['Sudoku', sudoku], ['2048', game2048], ['Minesweeper', minesweeper], ['Reader', reader], ['Notes', notes], ['Backup', backup],
-  ...['Handwriting', 'Chat'].map(n => [n, el => import('./write.js').then(m => current === n && m[n === 'Chat' ? 'chat' : 'handwriting'](el))])]);
+const APPS = new Map([
+  ['Connect Four', connectFour],
+  ['Checkers', checkers],
+  ['Sudoku', sudoku],
+  ['2048', game2048],
+  ['Minesweeper', minesweeper],
+  ['Nonogram', el => import('./more-games.js').then(m => current === 'Nonogram' && m.nonogram(el))],
+  ['Reversi', el => import('./more-games.js').then(m => current === 'Reversi' && m.reversi(el))],
+  ['Reader', reader],
+  ['Notes', notes],
+  ['Handwriting', el => import('./write.js').then(m => current === 'Handwriting' && m.handwriting(el))],
+  ['Chat', el => import('./write.js').then(m => current === 'Chat' && m.chat(el))],
+  ['Flashcards', el => import('./study-tools.js').then(m => current === 'Flashcards' && m.flashcards(el))],
+  ['Calculator', el => import('./study-tools.js').then(m => current === 'Calculator' && m.calculator(el))],
+  ['Timer', el => import('./study-tools.js').then(m => current === 'Timer' && m.pomodoro(el))],
+  ['Reference', el => import('./study-tools.js').then(m => current === 'Reference' && m.reference(el))],
+  ['Sketchpad', el => import('./studio-tools.js').then(m => current === 'Sketchpad' && m.sketchpad(el))],
+  ['Photo/PDF', el => import('./studio-tools.js').then(m => current === 'Photo/PDF' && m.photoPdf(el))],
+  ['Planner', el => import('./studio-tools.js').then(m => current === 'Planner' && m.planner(el))],
+  ['Backup', backup],
+]);
