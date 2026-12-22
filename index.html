@@ -379,9 +379,14 @@ const engine = (() => {
   }
   run(['uci'], 'uciok');
   // returns { best, lines: [{ mate, cp, pv }] } ; scores are from the side to move
-  async function search(fen, { skill = 20, movetime, depth, multipv = 1 } = {}) {
-    const out = await run([`setoption name Skill Level value ${skill}`, `setoption name MultiPV value ${multipv}`,
-      `position fen ${fen}`, depth ? `go depth ${depth}` : `go movetime ${movetime}`], 'bestmove');
+  async function search(fen, { skill = 20, elo = null, movetime, depth, nodes, multipv = 1 } = {}) {
+    const out = await run([
+      `setoption name UCI_LimitStrength value ${elo ? 'true' : 'false'}`,
+      ...(elo ? [`setoption name UCI_Elo value ${elo}`] : [`setoption name Skill Level value ${skill}`]),
+      `setoption name MultiPV value ${multipv}`,
+      `position fen ${fen}`,
+      nodes ? `go nodes ${nodes}` : depth ? `go depth ${depth}` : `go movetime ${movetime}`
+    ], 'bestmove');
     const lines = [];
     for (const l of out) {
       const m = l.match(/ multipv (\d+) .*score (cp|mate) (-?\d+).* pv (.+)/);
@@ -547,13 +552,21 @@ class Board {
 }
 
 // ---------- play (vs computer / vs friend / analysis board) ----------
-// level -> engine settings; levels 1-2 also play random moves sometimes so beginners can win. Elo values are rough labels.
+// Bots calibrated to chess.com bot ratings: levels 1-6 evaluate all legal moves at depth 1 and pick a move matching a random win-% error budget; levels 7-10 use Stockfish UCI_LimitStrength.
 const BOTS = [null, ['Pip', 400], ['Rosa', 600], ['Theo', 800], ['Mia', 1000], ['Bruno', 1200], ['Clara', 1400], ['Viktor', 1600], ['Nadia', 1800], ['Aurora', 2000], ['Stockfish', 2400]];
 const botName = l => `${BOTS[l][0]} (~${BOTS[l][1]})`;
-// Bots: Stockfish ranks its best few moves; the bot picks one, favouring the best. temp = centipawns a move may lose before it gets unlikely (none = always the best).
-const LEVELS = [null, { depth: 2, multipv: 5, temp: 200 }, { depth: 3, multipv: 4, temp: 150 }, { depth: 4, multipv: 4, temp: 110 }, { depth: 5, multipv: 3, temp: 80 },
-  { depth: 6, multipv: 3, temp: 55 }, { depth: 7, multipv: 3, temp: 40 }, { depth: 8, multipv: 3, temp: 28 }, { depth: 10, multipv: 2, temp: 15 },
-  { depth: 12, multipv: 2, temp: 8 }, { movetime: 1500, multipv: 1 }];
+const LEVELS = [null,
+  { depth: 1, multipv: 256, err: 85, cap: 55 },
+  { depth: 1, multipv: 256, err: 55, cap: 52 },
+  { depth: 1, multipv: 256, err: 34, cap: 50 },
+  { depth: 1, multipv: 256, err: 21, cap: 48 },
+  { depth: 1, multipv: 256, err: 13, cap: 45 },
+  { depth: 1, multipv: 256, err: 8, cap: 42 },
+  { elo: 1380, nodes: 30000 },
+  { elo: 1620, nodes: 50000 },
+  { elo: 1880, nodes: 80000 },
+  { elo: 2400, nodes: 180000 },
+];
 let OPENINGS = {};
 fetch('openings.json').then(r => r.json()).then(o => { OPENINGS = o; renderPlay(); });
 
@@ -671,14 +684,21 @@ function afterChange() {
   if (G.mode === 'bot' && !G.result && game.turn() === G.bot && view === null && !thinking) botMove();
   if (G.mode === 'analysis') liveAnalysis();
 }
-const stmCp = l => l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp; // score from the side to move
+const botCp = l => l.mate !== undefined ? (l.mate > 0 ? 3000 - Math.min(l.mate, 20) * 40 : -3000 + Math.min(-l.mate, 20) * 40) : l.cp; // bounded side-to-move centipawns
+const cpLoss = d => 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(0, Math.min(2500, d)))) - 1); // position-invariant win-% drop in [0, 50]
 async function botChoose(fen, L) {
   const { best, lines } = await engine.search(fen, L), ok = lines.filter(Boolean);
-  if (!L.temp || ok.length < 2) return best;
-  const s = ok.map(stmCp), top = Math.max(...s), w = s.map(v => Math.exp((v - top) / L.temp));
-  let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
-  while (i < w.length - 1 && (r -= w[i]) > 0) i++;
-  return ok[i].pv[0];
+  if (!L.err || ok.length < 2) return best;
+  const s = ok.map(botCp), top = Math.max(...s), losses = s.map(v => cpLoss(top - v));
+  const moveNum = +fen.split(' ')[5] || 1;
+  const err = L.err <= 40 ? (moveNum <= 3 ? L.err * 0.25 : L.err) : (moveNum <= 2 ? L.err * 0.5 : L.err);
+  let budget = -Math.log(Math.max(1e-6, Math.random())) * err;
+  if (L.cap != null) budget = Math.min(budget, L.cap);
+  let bestLoss = -1;
+  for (let i = 0; i < losses.length; i++) if (losses[i] <= budget && losses[i] > bestLoss) bestLoss = losses[i];
+  const band = Math.max(2.5, Math.min(12, err * 0.25)), cands = [];
+  for (let i = 0; i < losses.length; i++) if (losses[i] <= budget && losses[i] >= bestLoss - band) cands.push(ok[i].pv[0]);
+  return cands[Math.floor(Math.random() * cands.length)] || best;
 }
 async function botMove() {
   const token = ++botToken, L = LEVELS[G.level], fen = game.fen();
